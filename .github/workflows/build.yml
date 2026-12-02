@@ -37,25 +37,43 @@ jobs:
           architecture: x86
           check-latest: false
 
-      - name: 兜底安装 Python 3.8.10 (x86)
-        if: steps.setup_python.outcome != 'success'
+      - name: 确认解释器是 3.8.10 且为 32 位（不合格则装官方安装包）
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+
+          function Test-Python38x86 {
+            # 严格判定：版本号必须是 3.8.10，指针必须是 4 字节
+            $probe = python -c "import sys,struct;print('%d.%d.%d' % sys.version_info[:3]);print(struct.calcsize('P'))" 2>$null
+            if ($LASTEXITCODE -ne 0 -or -not $probe) { return $false }
+            $lines = @($probe | Where-Object { $_ -match '\S' })
+            if ($lines.Count -lt 2) { return $false }
+            Write-Host "探测到 Python $($lines[0])，指针 $($lines[1]) 字节"
+            return ($lines[0].Trim() -eq "3.8.10" -and $lines[1].Trim() -eq "4")
+          }
+
+          if (Test-Python38x86) {
+            Write-Host "setup-python 给的就是 32 位 3.8.10，直接使用。"
+            exit 0
+          }
+
+          Write-Host "setup-python 没有给出可用的 32 位 3.8.10，改用官方安装包。"
           # 3.8.10 是 3.8 系列最后一个提供官方安装器的版本；
-          # python-3.8.10.exe 本身就带 32 位安装器（x64 版叫 -amd64.exe）
+          # python-3.8.10.exe 本身就是 32 位安装器（x64 版叫 -amd64.exe）
           $url = "https://www.python.org/ftp/python/3.8.10/python-3.8.10.exe"
           $installer = Join-Path $env:RUNNER_TEMP "python-3.8.10-x86.exe"
           Write-Host "下载 $url"
           Invoke-WebRequest -Uri $url -OutFile $installer -UseBasicParsing
+
           $target = "C:\Python38-32"
-          $installArgs = @(
-            "/quiet", "InstallAllUsers=1", "TargetDir=$target",
-            "Include_pip=1", "Include_test=0",
-            "Shortcuts=0", "AssociateFiles=0", "PrependPath=0"
-          )
-          $proc = Start-Process -FilePath $installer -ArgumentList $installArgs -Wait -PassThru
+          $argLine = "/quiet InstallAllUsers=1 TargetDir=$target Include_pip=1 Include_test=0 Shortcuts=0 AssociateFiles=0 PrependPath=0"
+          $proc = Start-Process -FilePath $installer -ArgumentList $argLine -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Python 安装器返回 $($proc.ExitCode)" }
+
+          $exe = Join-Path $target "python.exe"
+          if (-not (Test-Path $exe)) { throw "安装后找不到 $exe" }
+
+          # 后续步骤用这个解释器（GITHUB_PATH 只对后面的步骤生效）
           Add-Content -Path $env:GITHUB_PATH -Value $target
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $target "Scripts")
 
@@ -73,6 +91,7 @@ jobs:
           # 只允许二进制轮子：PyQt5 没有 32 位 sdist，装错会直接失败而非误装 64 位
           python -m pip install --only-binary=:all: -r requirements.txt
           python -m pip install -r requirements-build.txt
+          python -c "from PyQt5.QtCore import QT_VERSION_STR, PYQT_VERSION_STR; import struct; print('Qt', QT_VERSION_STR, 'PyQt', PYQT_VERSION_STR, '指针', struct.calcsize('P'), '字节')"
           python -m pip freeze | Out-File -Encoding utf8 requirements.lock.txt
           Get-Content requirements.lock.txt
 
