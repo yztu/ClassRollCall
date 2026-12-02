@@ -18,6 +18,7 @@ STAT_LABELS = {
     "absent": "请假",
     "excluded": "免抽",
     "drawn": "本轮已抽",
+    "cooling": "冷却中",
     "ghost": "幽灵(静默)",
     "effective": "可选",
 }
@@ -56,17 +57,20 @@ class Pool(object):
         )
 
 
-def build_pool(room, progress=None, replace=None, ghost_skip=None):
+def build_pool(room, progress=None, replace=None, ghost_skip=None, cooldown=None):
     """构建有效池。
 
     replace: 是否放回。不放回时才把"已抽"从池里减掉。
     ghost_skip: 隐蔽开关；True 时幽灵直接进不了池（比降权更彻底）。
+    cooldown: 冷却分钟数；放回模式下把"刚抽过的人"暂时挪出池子，避免连着抽到同一个人。
     """
     settings = room.settings or {}
     if replace is None:
         replace = bool(settings.get("replace", True))
     if ghost_skip is None:
         ghost_skip = bool(settings.get("ghost_skip", False))
+    if cooldown is None:
+        cooldown = int(settings.get("cooldown_minutes") or 0)
 
     if progress is None:
         progress = Progress(cid=room.cid)
@@ -74,6 +78,10 @@ def build_pool(room, progress=None, replace=None, ghost_skip=None):
     absent = set(progress.absent)
     excluded = set(progress.excluded)
     drawn = set(progress.drawn)
+    # 冷却只在"放回"模式下有意义：不放回时已抽的人本来就不在池里
+    cooling = set()
+    if replace and cooldown > 0:
+        cooling = progress.recent_sids(cooldown)
 
     stats = {
         "total": len(room.students),
@@ -81,6 +89,7 @@ def build_pool(room, progress=None, replace=None, ghost_skip=None):
         "absent": 0,
         "excluded": 0,
         "drawn": 0,
+        "cooling": 0,
         "ghost": 0,
         "effective": 0,
     }
@@ -98,6 +107,10 @@ def build_pool(room, progress=None, replace=None, ghost_skip=None):
             continue
         if not replace and student.sid in drawn:
             stats["drawn"] += 1
+            continue
+        # 冷却中的人只是"暂时"不可抽，规则上仍属于有效池，所以单独计数
+        if student.sid in cooling:
+            stats["cooling"] += 1
             continue
         # 幽灵判定放在最后：请假/免抽优先级更高，判断顺序不影响结果但要保持稳定
         if ghost.is_ghost(student.name):
@@ -127,7 +140,11 @@ def describe_empty(pool):
         parts.append("%d 人请假" % stats["absent"])
     if stats.get("excluded"):
         parts.append("%d 人免抽" % stats["excluded"])
+    if stats.get("cooling"):
+        parts.append("%d 人冷却中" % stats["cooling"])
     if stats.get("drawn"):
         parts.append("本轮已全部抽过")
     tail = "（%s）" % "，".join(parts) if parts else ""
+    if stats.get("cooling"):
+        return "今天没人可抽了%s，等冷却结束或重置本轮。" % tail
     return "今天没人可抽了%s，可以清空请假或重置本轮。" % tail

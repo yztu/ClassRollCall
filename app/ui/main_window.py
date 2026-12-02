@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """主窗口：老师在课堂上看到的那一屏。
 
 界面只展示"谁被抽到了"和"抽了多少"，权重/分组/请假/幽灵全部在后台。
@@ -33,7 +33,7 @@ from app.models import GROUP_LABELS, MODE_RANDOM, MODE_WEIGHTED, Student, new_id
 from app.store import Store, StoreError
 from app.ui import theme
 from app.ui.roll_view import RollView
-from app.ui.roster_dialog import RosterDialog
+from app.ui.admin_panel import AdminPanel
 from app.ui.secondary_window import SecondaryWindow
 
 EMPTY_HINT = "还没有班级，先点「新建班级」或「导入名单」"
@@ -474,8 +474,8 @@ class MainWindow(QMainWindow):
     def _open_roster(self):
         if not self.room or not self.progress:
             return
-        dialog = RosterDialog(self.room, self.progress, self)
-        if dialog.exec_() == RosterDialog.Accepted:
+        dialog = AdminPanel(self.room, self.progress, self.store, self)
+        if dialog.exec_() == AdminPanel.Accepted:
             self.room.touch()
             self._save_class()
             self._save_progress()
@@ -543,8 +543,46 @@ class MainWindow(QMainWindow):
         if self.secondary:
             self.secondary.close()
             self.secondary = None
+        # 注意：进度在每次抽完就已经落盘了，这里只是按"退出策略"决定要不要清空本轮。
+        # 所以即使老师直接拔电源，也只会丢最后一次操作，不会丢整节课。
+        if not self._confirm_exit_policy():
+            event.ignore()
+            return
         self._save_progress()
         super(MainWindow, self).closeEvent(event)
+
+    def _confirm_exit_policy(self):
+        """返回 False 表示老师取消了退出。"""
+        if not self.room or not self.progress:
+            return True
+        policy = str((self.room.settings or {}).get("exit_policy", "save"))
+        if policy == "clear":
+            self.progress.reset_drawn()
+            return True
+        if policy != "ask":
+            return True
+
+        box = QMessageBox(self)
+        box.setWindowTitle("退出")
+        box.setText("今天已抽 %d / 共 %d 人。" % (len(self.progress.drawn), len(self.active_total())))
+        box.setInformativeText("下次打开时怎么处理这轮进度？")
+        keep = box.addButton("保留进度", QMessageBox.AcceptRole)
+        clear = box.addButton("清空本轮", QMessageBox.DestructiveRole)
+        cancel = box.addButton("取消", QMessageBox.RejectRole)
+        box.setDefaultButton(keep)
+        box.exec_()
+        clicked = box.clickedButton()
+        if clicked is clear:
+            self.progress.reset_drawn()
+            return True
+        if clicked is cancel:
+            return False
+        return True
+
+    def active_total(self):
+        if not self.room:
+            return 0
+        return len(self.room.active_students())
 
 
 def _describe_empty(pool):

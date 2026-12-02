@@ -133,6 +133,33 @@ def _run_selftest(report_path):
             raise RuntimeError("清洗结果异常: %s" % result.names)
         return "清洗/去重正常（%d 人）" % len(result.names)
 
+    def _progress():
+        from app import exporter, util
+        from app.models import ClassRoom, Progress, Student, default_settings
+
+        progress = Progress(cid="selftest", date=util.local_date())
+        progress.mark_drawn("a")
+        progress.mark_drawn("a")
+        progress.mark_drawn("b")
+        if progress.draw_counts() != {"a": 2, "b": 1}:
+            raise RuntimeError("流水统计异常: %s" % progress.draw_counts())
+        restored = Progress.from_dict(progress.to_dict())
+        if restored.history != progress.history:
+            raise RuntimeError("流水往返序列化失败")
+        room = ClassRoom(
+            cid="selftest",
+            name="自检班",
+            students=[Student(sid="a", name="甲一"), Student(sid="b", name="乙二")],
+            settings=default_settings(),
+        )
+        rows = exporter.collect_rows(room, [progress])
+        if len(rows) != 2 or str(rows[0][4]) != "2":
+            raise RuntimeError("统计行异常: %s" % rows)
+        text = exporter.build_csv(rows)
+        if "姓名" not in text or "甲一" not in text:
+            raise RuntimeError("CSV 内容异常")
+        return "流水/冷却数据/统计导出正常"
+
     def _engine():
         from app.engine import Engine
         from app.models import ClassRoom, Progress, Student, default_settings
@@ -155,6 +182,7 @@ def _run_selftest(report_path):
     run("crypto", _crypto)
     run("store", _store)
     run("importer", _importer)
+    run("progress", _progress)
     run("engine", _engine)
 
     passed = all(item["ok"] for item in checks)

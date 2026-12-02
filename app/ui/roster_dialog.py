@@ -2,11 +2,12 @@
 """后台名单面板：分组、权重、今日请假、免抽。
 
 这些就是"大屏上绝对不能出现"的东西，所以它们在独立对话框里，
-主窗口只会显示一句"请假 2 · 免抽 3"这种聚合数字。
+主窗口只会显示一句"已抽 X / 共 Y"，不暴露任何权重/分层信息。
 """
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QAbstractItemView,
+    QAbstractSpinBox,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -26,27 +27,24 @@ from app.models import GROUP_LABELS, GROUP_ORDER, WEIGHT_MAX, WEIGHT_MIN
 COLUMNS = ("姓名", "分组", "权重", "今日请假", "免抽")
 
 
-class RosterDialog(QDialog):
-    """名单管理。保存时直接改 room / progress 对象，由调用方落盘。"""
+class RosterWidget(QWidget):
+    """名单表格本体。可嵌进任何对话框（后台面板就是把它放进第一个页签）。"""
 
     def __init__(self, room, progress, parent=None):
-        super(RosterDialog, self).__init__(parent)
+        super(RosterWidget, self).__init__(parent)
         self.room = room
         self.progress = progress
-        self.setWindowTitle("名单与设置 —— %s" % room.name)
-        self.resize(680, 560)
         self._group_boxes = []
         self._weight_boxes = []
         self._absent_boxes = []
         self._excluded_boxes = []
-
         self._build()
         self._fill()
 
     # ------------------------------------------------------------------ UI
     def _build(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
         self.summary = QLabel("")
@@ -60,28 +58,22 @@ class RosterDialog(QDialog):
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
         header = self.table.horizontalHeader()
+        header.setStretchLastSection(False)
         header.setSectionResizeMode(0, QHeaderView.Stretch)
-        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.Fixed)
+        header.setSectionResizeMode(2, QHeaderView.Fixed)
+        header.setSectionResizeMode(3, QHeaderView.Fixed)
+        header.setSectionResizeMode(4, QHeaderView.Fixed)
+        # 固定列宽：ResizeToContents 会被竖向滚动条挤掉最后一列的标题
+        self.table.setColumnWidth(1, 92)
+        self.table.setColumnWidth(2, 84)
+        self.table.setColumnWidth(3, 84)
+        self.table.setColumnWidth(4, 76)
         layout.addWidget(self.table, 1)
 
-        buttons = QHBoxLayout()
         self.clear_absent = QPushButton("清空今日请假")
-        self.clear_absent.clicked.connect(self._clear_absent)
-        buttons.addWidget(self.clear_absent)
-        buttons.addStretch(1)
-
-        cancel = QPushButton("取消")
-        cancel.clicked.connect(self.reject)
-        buttons.addWidget(cancel)
-
-        save = QPushButton("保存")
-        save.setObjectName("Primary")
-        save.clicked.connect(self._accept)
-        buttons.addWidget(save)
-        layout.addLayout(buttons)
+        self.clear_absent.clicked.connect(self.clear_today_absent)
+        layout.addWidget(self.clear_absent, 0, Qt.AlignLeft)
 
     def _fill(self):
         students = self.room.students
@@ -106,6 +98,8 @@ class RosterDialog(QDialog):
             weight_box.setSingleStep(0.1)
             weight_box.setDecimals(1)
             weight_box.setValue(float(student.weight))
+            # 去掉丑陋的上下箭头，老师直接输入或滚轮微调
+            weight_box.setButtonSymbols(QAbstractSpinBox.NoButtons)
             self.table.setCellWidget(row, 2, weight_box)
             self._weight_boxes.append(weight_box)
 
@@ -117,24 +111,25 @@ class RosterDialog(QDialog):
             self.table.setCellWidget(row, 4, excluded_box)
             self._excluded_boxes.append(excluded_box)
 
-        self._refresh_summary()
+        self.refresh_summary()
 
-    def _refresh_summary(self):
+    def refresh_summary(self):
         total = len(self.room.students)
         absent = sum(1 for box in self._absent_boxes if _checked(box))
         excluded = sum(1 for box in self._excluded_boxes if _checked(box))
         self.summary.setText(
-            "共 %d 人 · 请假 %d · 免抽 %d。权重越大越容易被抽到；分组系数在主界面的加权模式里生效。"
+            "共 %d 人 · 请假 %d · 免抽 %d。权重越大越容易被抽到；分组系数在加权模式里生效。"
             % (total, absent, excluded)
         )
 
     # ------------------------------------------------------------------ 行为
-    def _clear_absent(self):
+    def clear_today_absent(self):
         for box in self._absent_boxes:
             _set_checked(box, False)
-        self._refresh_summary()
+        self.refresh_summary()
 
-    def _accept(self):
+    def apply(self):
+        """把表格里的改动写回 room / progress（调用方负责落盘）。"""
         absent = []
         excluded = []
         for index, student in enumerate(self.room.students):
@@ -148,6 +143,37 @@ class RosterDialog(QDialog):
 
         self.progress.absent = absent
         self.progress.excluded = excluded
+
+
+class RosterDialog(QDialog):
+    """只有名单的独立对话框（保留给"快速改名单"这类场景）。"""
+
+    def __init__(self, room, progress, parent=None):
+        super(RosterDialog, self).__init__(parent)
+        self.room = room
+        self.progress = progress
+        self.setWindowTitle("名单与设置 —— %s" % room.name)
+        self.resize(680, 560)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+        self.roster = RosterWidget(room, progress, self)
+        layout.addWidget(self.roster, 1)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel = QPushButton("取消")
+        cancel.clicked.connect(self.reject)
+        buttons.addWidget(cancel)
+        save = QPushButton("保存")
+        save.setObjectName("Primary")
+        save.clicked.connect(self._accept)
+        buttons.addWidget(save)
+        layout.addLayout(buttons)
+
+    def _accept(self):
+        self.roster.apply()
         self.accept()
 
 
@@ -180,4 +206,4 @@ def _set_checked(wrapper, value):
         widget.setChecked(bool(value))
 
 
-__all__ = ["RosterDialog"]
+__all__ = ["RosterWidget", "RosterDialog", "COLUMNS"]

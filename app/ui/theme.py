@@ -159,19 +159,69 @@ def build_qss(mode=MODE_PERFORMANCE):
         background: %(faint)s;
         border-color: %(faint)s;
     }
-    QComboBox, QSpinBox, QLineEdit {
+    QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {
         background: %(card)s;
         border: 1px solid %(line)s;
         border-radius: %(radius)dpx;
         padding: 5px 8px;
         min-height: 20px;
     }
-    QComboBox:hover, QSpinBox:hover, QLineEdit:hover {
+    QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QLineEdit:hover {
         border-color: %(accent)s;
+    }
+    /* 数字框一律去掉上下按钮（QAbstractSpinBox.NoButtons）：
+       扁平主题里那两个小方块很难看，老师用键盘或滚轮改值更顺手 */
+    QSpinBox::up-button, QSpinBox::down-button,
+    QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
+        width: 0px;
+        height: 0px;
+        border: none;
     }
     QCheckBox {
         spacing: 6px;
         background: transparent;
+    }
+    QCheckBox::indicator {
+        width: 14px;
+        height: 14px;
+        border: 1px solid %(line)s;
+        border-radius: 3px;
+        background: %(card)s;
+    }
+    QCheckBox::indicator:hover {
+        border-color: %(accent)s;
+    }
+    QCheckBox::indicator:checked {
+        background: %(accent)s;
+        border-color: %(accent)s;
+    }
+    QTableWidget, QTableView {
+        background: %(card)s;
+        alternate-background-color: %(bg)s;
+        border: 1px solid %(line)s;
+        gridline-color: %(line)s;
+    }
+    QHeaderView::section {
+        background: %(bg)s;
+        color: %(muted)s;
+        border: none;
+        border-bottom: 1px solid %(line)s;
+        padding: 6px 8px;
+    }
+    QTabWidget::pane {
+        border: 1px solid %(line)s;
+        background: %(card)s;
+    }
+    QTabBar::tab {
+        background: %(bg)s;
+        color: %(muted)s;
+        border: 1px solid %(line)s;
+        padding: 6px 14px;
+    }
+    QTabBar::tab:selected {
+        background: %(card)s;
+        color: %(ink)s;
+        border-bottom-color: %(card)s;
     }
     QToolButton {
         background: transparent;

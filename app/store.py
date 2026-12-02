@@ -229,6 +229,13 @@ class Store(object):
         dates.sort(reverse=True)
         return dates
 
+    def iter_progress(self, cid):
+        """按日期从旧到新遍历该班所有进度文件（统计导出用）。"""
+        result = []
+        for date in sorted(self.list_progress_dates(cid)):
+            result.append(self.load_progress(cid, date))
+        return result
+
     # ------------------------------------------------------------------
     # 维护
     # ------------------------------------------------------------------

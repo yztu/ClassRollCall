@@ -18,6 +18,7 @@ from PyQt5.QtWidgets import QApplication  # noqa: E402
 from app.models import Student  # noqa: E402
 from app.store import Store  # noqa: E402
 from app.ui import theme  # noqa: E402
+from app.ui.admin_panel import AdminPanel  # noqa: E402
 from app.ui.main_window import MainWindow  # noqa: E402
 
 NAMES = [
@@ -97,6 +98,17 @@ def main():
     fresh.show()
     shot(fresh, "05_empty.png")
     fresh.close()
+
+    # 6. 后台面板（名单 / 抽选规则 / 统计）
+    panel = AdminPanel(window.room, window.progress, window.store)
+    panel.resize(760, 600)
+    panel.show()
+    shot(panel, "06_admin_roster.png")
+    panel.tabs.setCurrentIndex(1)
+    shot(panel, "07_admin_rules.png")
+    panel.tabs.setCurrentIndex(2)
+    shot(panel, "08_admin_stats.png")
+    panel.close()
 
     window.close()
     return 0
