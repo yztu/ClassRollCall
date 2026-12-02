@@ -216,9 +216,25 @@ def _run_app():
     # 必须持有引用，否则对象被回收后互斥信号量随之释放，单实例保护失效
     app.instance_lock = lock
 
+    from app.ui import theme
+
+    # 视觉模式：默认性能模式；阶段 5 接入显卡/内存自动检测后由检测结果决定，
+    # 设置里的 visual_mode 是老师的"手动覆盖"入口。
+    mode = theme.MODE_PERFORMANCE
+    try:
+        from app import config
+
+        data_dir = config.resolve_data_dir().get("path") or paths.default_data_dir()
+        chosen = (config.load_settings(data_dir) or {}).get("visual_mode")
+        if chosen in (theme.MODE_PERFORMANCE, theme.MODE_QUALITY):
+            mode = chosen
+    except Exception:
+        pass
+    theme.apply_theme(app, mode)
+
     from app.ui.main_window import MainWindow
 
-    window = MainWindow()
+    window = MainWindow(mode)
     window.show()
     return app.exec_()
 

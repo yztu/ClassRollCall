@@ -1,99 +1,562 @@
-# -*- coding: utf-8 -*-
-"""主窗口（阶段 0 框架版）。
+﻿# -*- coding: utf-8 -*-
+"""主窗口：老师在课堂上看到的那一屏。
 
-当前只做三件事：展示版本 / 数据目录 / 运行环境，提供「打开数据目录」，
-并说明后续功能进度。名单栏、滚动区、进度条与抽选按钮在阶段 3 接入。
-
-视觉基线走「性能模式」：扁平、无阴影、无毛玻璃、无高光。
+界面只展示"谁被抽到了"和"抽了多少"，权重/分组/请假/幽灵全部在后台。
+每次抽完立刻落盘（原子写），所以断电、拔 U 盘、冰点还原都不会丢进度。
 """
 import os
-import struct
-import sys
 
 from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QDesktopServices, QKeySequence
 from PyQt5.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFrame,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
+    QShortcut,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from app import paths, version
+from app import config, crypto, importer, paths, version
+from app.engine import Engine
+from app.models import GROUP_LABELS, MODE_RANDOM, MODE_WEIGHTED, Student, new_id
+from app.store import Store, StoreError
+from app.ui import theme
+from app.ui.roll_view import RollView
+from app.ui.roster_dialog import RosterDialog
+from app.ui.secondary_window import SecondaryWindow
 
-_STYLE = """
-QMainWindow { background: #ffffff; }
-QLabel#Title { font-size: 20px; font-weight: 600; }
-QLabel#Hint  { font-size: 12px; }
-QPushButton { padding: 6px 14px; border: 1px solid #d0d0d0; border-radius: 4px;
-              background: #ffffff; }
-QPushButton:hover { border-color: #909090; }
-QPushButton:pressed { background: #f0f0f0; }
-"""
+EMPTY_HINT = "还没有班级，先点「新建班级」或「导入名单」"
+MULTI_MAX = 12
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, parent=None):
-        super(MainWindow, self).__init__(parent)
-        self.setWindowTitle("%s v%s" % (version.APP_NAME, version.VERSION))
-        self.resize(880, 560)
-        self.setStyleSheet(_STYLE)
-        self._build_ui()
+    def __init__(self, mode=theme.MODE_PERFORMANCE, data_dir=None):
+        super(MainWindow, self).__init__()
+        self.mode = mode
+        # data_dir 只给自动化测试/截图用；正常启动永远走 config.resolve_data_dir()
+        self._forced_data_dir = data_dir
+        self.data_dir = data_dir or paths.default_data_dir()
+        self.settings = {}
+        self.store = None
+        self.room = None
+        self.progress = None
+        self.engine = Engine()
+        self.secondary = None
+        self._rolling = False
+        self._loading = False
+        self._warning_text = ""
 
+        self.setWindowTitle("%s v%s" % (version.APP_NAME, version.VERSION))
+        self.resize(1000, 640)
+        self.setMinimumSize(820, 520)
+
+        self._build_ui()
+        self._build_shortcuts()
+        self._open_data()
+
+    # ------------------------------------------------------------------ 构建
     def _build_ui(self):
         central = QWidget()
-        root = QVBoxLayout(central)
-        root.setContentsMargins(28, 24, 28, 24)
-        root.setSpacing(10)
-
-        title = QLabel(version.APP_NAME)
-        title.setObjectName("Title")
-        root.addWidget(title)
-
-        bits = struct.calcsize("P") * 8
-        rows = (
-            ("版本", "v%s（阶段 0：框架）" % version.VERSION),
-            ("数据目录", paths.default_data_dir()),
-            ("运行环境", "Python %s / %d 位" % (sys.version.split()[0], bits)),
-        )
-        for name, value in rows:
-            row = QHBoxLayout()
-            caption = QLabel(name + "：")
-            caption.setFixedWidth(72)
-            row.addWidget(caption)
-            content = QLabel(value)
-            content.setObjectName("Hint")
-            content.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            row.addWidget(content, 1)
-            root.addLayout(row)
-
-        root.addSpacing(8)
-        hint = QLabel(
-            "阶段 0 只打通了进程骨架、路径权威与云端打包链路。\n"
-            "名单导入、抽选引擎、后台面板、百宝箱等功能将按 docs/开发计划.md 分阶段接入。"
-        )
-        hint.setObjectName("Hint")
-        hint.setWordWrap(True)
-        root.addWidget(hint)
-
-        root.addStretch(1)
-
-        buttons = QHBoxLayout()
-        open_button = QPushButton("打开数据目录")
-        open_button.clicked.connect(self._open_data_dir)
-        buttons.addWidget(open_button)
-        buttons.addStretch(1)
-        root.addLayout(buttons)
-
         self.setCentralWidget(central)
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(16, 12, 16, 10)
+        layout.setSpacing(10)
+
+        layout.addWidget(self._build_header())
+        layout.addWidget(self._build_warning())
+
+        self.roll = RollView(self, self.mode)
+        self.roll.finished.connect(self._on_roll_finished)
+        layout.addWidget(self.roll, 1)
+
+        layout.addWidget(self._build_controls())
+
+        self.status = self.statusBar()
+        self.status.showMessage("")
+
+    def _build_header(self):
+        frame = QFrame()
+        frame.setObjectName("Panel")
+        row = QHBoxLayout(frame)
+        row.setContentsMargins(12, 8, 12, 8)
+        row.setSpacing(10)
+
+        row.addWidget(QLabel("班级"))
+        self.class_box = QComboBox()
+        self.class_box.setMinimumWidth(180)
+        self.class_box.setFocusPolicy(Qt.NoFocus)  # 让空格永远落到"开始抽取"
+        self.class_box.currentIndexChanged.connect(self._on_class_changed)
+        row.addWidget(self.class_box)
+
+        self.new_class_button = QPushButton("新建班级")
+        self.new_class_button.clicked.connect(self._new_class)
+        row.addWidget(self.new_class_button)
+
+        self.import_button = QToolButton()
+        self.import_button.setText("导入名单")
+        self.import_button.setPopupMode(QToolButton.InstantPopup)
+        import_menu = QMenu(self.import_button)
+        import_menu.addAction("从文件导入…", self._import_file)
+        import_menu.addAction("从剪贴板导入", self._import_clipboard)
+        self.import_button.setMenu(import_menu)
+        row.addWidget(self.import_button)
+
+        row.addStretch(1)
+
+        self.stat_label = QLabel("已抽 0 / 共 0")
+        self.stat_label.setObjectName("StatStrong")
+        row.addWidget(self.stat_label)
+
+        self.roster_button = QPushButton("名单与设置")
+        self.roster_button.clicked.connect(self._open_roster)
+        row.addWidget(self.roster_button)
+
+        self.secondary_button = QPushButton("副屏")
+        self.secondary_button.setCheckable(True)
+        self.secondary_button.clicked.connect(self._toggle_secondary)
+        row.addWidget(self.secondary_button)
+
+        self.menu_button = QToolButton()
+        self.menu_button.setText("更多")
+        self.menu_button.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(self.menu_button)
+        menu.addAction("打开数据目录", self._open_data_dir)
+        menu.addAction("打开日志目录", self._open_logs_dir)
+        menu.addSeparator()
+        menu.addAction("关于", self._about)
+        self.menu_button.setMenu(menu)
+        row.addWidget(self.menu_button)
+
+        return frame
+
+    def _build_warning(self):
+        self.warning_label = QLabel("")
+        self.warning_label.setWordWrap(True)
+        self.warning_label.setStyleSheet(
+            "color: %s; background: #fff7e6; border: 1px solid #ffe0a3; padding: 6px 10px;"
+            % theme.COLORS["warn"]
+        )
+        self.warning_label.hide()
+        return self.warning_label
+
+    def _build_controls(self):
+        frame = QFrame()
+        frame.setObjectName("Panel")
+        layout = QHBoxLayout(frame)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(10)
+
+        layout.addWidget(QLabel("模式"))
+        self.mode_box = QComboBox()
+        self.mode_box.addItem("随机（人人平等）", MODE_RANDOM)
+        self.mode_box.addItem("加权（轮盘赌）", MODE_WEIGHTED)
+        self.mode_box.setFocusPolicy(Qt.NoFocus)
+        self.mode_box.currentIndexChanged.connect(self._on_control_changed)
+        layout.addWidget(self.mode_box)
+
+        self.replace_box = QCheckBox("放回（可重复抽到）")
+        self.replace_box.setFocusPolicy(Qt.NoFocus)
+        self.replace_box.clicked.connect(self._on_control_changed)
+        layout.addWidget(self.replace_box)
+
+        layout.addWidget(QLabel("连抽"))
+        # 用下拉框而不是 QSpinBox：QSpinBox 的上下箭头在扁平样式里会渲染成
+        # 两个黑块，很难看，而且老师的场景只需要"1~12 人"这种粗粒度选择。
+        self.multi_box = QComboBox()
+        for count in range(1, MULTI_MAX + 1):
+            self.multi_box.addItem("%d 人" % count, count)
+        self.multi_box.setFixedWidth(72)
+        self.multi_box.setFocusPolicy(Qt.NoFocus)
+        self.multi_box.currentIndexChanged.connect(self._on_control_changed)
+        layout.addWidget(self.multi_box)
+
+        layout.addStretch(1)
+
+        self.release_button = QPushButton("放回单人")
+        self.release_button.clicked.connect(self._release_one)
+        layout.addWidget(self.release_button)
+
+        self.reset_button = QPushButton("重置本轮")
+        self.reset_button.clicked.connect(self._reset_round)
+        layout.addWidget(self.reset_button)
+
+        self.draw_button = QPushButton("开始抽取")
+        self.draw_button.setObjectName("Primary")
+        self.draw_button.clicked.connect(self._start_draw)
+        layout.addWidget(self.draw_button)
+
+        return frame
+
+    def _build_shortcuts(self):
+        # 空格抽选：真正的课堂快捷键（老师的鼠标往往不在按钮上）
+        QShortcut(QKeySequence(Qt.Key_Space), self, self._start_draw)
+        QShortcut(QKeySequence(Qt.Key_F2), self, self._open_roster)
+        QShortcut(QKeySequence(Qt.Key_F5), self, self._toggle_secondary)
+
+    # ------------------------------------------------------------------ 数据
+    def _open_data(self):
+        try:
+            if self._forced_data_dir:
+                info = {"path": self._forced_data_dir, "status": "default"}
+            else:
+                info = config.resolve_data_dir()
+            self.data_dir = info["path"]
+            paths.ensure_dir(self.data_dir)
+            self.store = Store(self.data_dir)
+            self.settings = config.load_settings(self.data_dir)
+            if info.get("status") == "fallback":
+                self._warning_text = "上次使用的数据目录（U 盘？）不在了，临时使用默认目录，指针未改动。"
+        except Exception as exc:
+            self._warning_text = "数据目录不可用，已退回默认目录：%s" % exc
+            self.data_dir = paths.default_data_dir()
+            paths.ensure_dir(self.data_dir)
+            self.store = Store(self.data_dir)
+
+        warning = config.data_dir_warning(self.data_dir)
+        if warning:
+            self._warning_text = (self._warning_text + " " + warning).strip()
+
+        if self._warning_text:
+            self.warning_label.setText(self._warning_text)
+            self.warning_label.show()
+
+        self.status.showMessage("数据目录：%s · v%s" % (self.data_dir, version.VERSION))
+        self._refresh_classes()
+
+    def _refresh_classes(self, select_cid=None):
+        entries = self.store.list_classes() if self.store else []
+        self._loading = True
+        self.class_box.clear()
+        for entry in entries:
+            self.class_box.addItem(str(entry.get("name") or "未命名班级"), entry.get("cid"))
+        if not entries:
+            self.class_box.addItem("（还没有班级）", None)
+        index = 0
+        if select_cid:
+            found = self.class_box.findData(select_cid)
+            index = found if found >= 0 else 0
+        self.class_box.setCurrentIndex(index)
+        self._loading = False
+
+        if entries:
+            self._load_class(self.class_box.itemData(index))
+        else:
+            self.room = None
+            self.progress = None
+            self.roll.clear(hint=EMPTY_HINT)
+            self._refresh_status()
+
+    def _load_class(self, cid):
+        if not cid:
+            return
+        try:
+            self.room = self.store.load_class(cid)
+            self.progress = self.store.load_progress(cid)
+        except StoreError as exc:
+            QMessageBox.warning(self, "读取失败", str(exc))
+            return
+        self._sync_controls()
+        self.roll.clear()
+        self._refresh_status()
+
+    def _save_class(self):
+        if not self.room:
+            return
+        try:
+            self.store.save_class(self.room)
+        except StoreError as exc:
+            QMessageBox.warning(self, "保存失败", str(exc))
+
+    def _save_progress(self):
+        if not self.progress:
+            return
+        try:
+            self.store.save_progress(self.progress)
+        except StoreError as exc:
+            QMessageBox.warning(self, "进度保存失败", str(exc))
+
+    # ------------------------------------------------------------------ 状态
+    def _sync_controls(self):
+        if not self.room:
+            return
+        settings = self.room.settings or {}
+        self._loading = True
+        self.mode_box.setCurrentIndex(max(0, self.mode_box.findData(settings.get("mode", MODE_RANDOM))))
+        self.replace_box.setChecked(bool(settings.get("replace", True)))
+        self.multi_box.setCurrentIndex(max(0, self.multi_box.findData(int(settings.get("multi", 1) or 1))))
+        self._loading = False
+
+    def _refresh_status(self):
+        if not self.room or not self.progress:
+            self.stat_label.setText("已抽 0 / 共 0")
+            self.roster_button.setEnabled(False)
+            self.reset_button.setEnabled(False)
+            self.release_button.setEnabled(False)
+            self.draw_button.setEnabled(False)
+            return
+
+        total = len(self.room.active_students())
+        drawn = len(self.progress.drawn)
+        self.stat_label.setText("已抽 %d / 共 %d" % (drawn, total))
+
+        pool = self.engine.build_pool(self.room, self.progress)
+        hint = ""
+        if pool.is_empty():
+            hint = _describe_empty(pool)
+        self.roll.set_hint(hint or "按 空格 开始抽取")
+
+        self.roster_button.setEnabled(True)
+        self.reset_button.setEnabled(drawn > 0)
+        self.release_button.setEnabled(drawn > 0)
+        self.draw_button.setEnabled(not self._rolling)
+
+        if self.secondary:
+            self.secondary.set_status("已抽 %d / 共 %d" % (drawn, total))
+
+    # ------------------------------------------------------------------ 抽选
+    def _start_draw(self):
+        if self._rolling or not self.room:
+            return
+        # 先把结果算出来，再滚动——动画结束后显示的一定是真实结果
+        result = self.engine.draw(self.room, self.progress)
+        if not result.ok:
+            self.roll.clear(hint=result.message or "今天没人可抽了")
+            return
+
+        self._rolling = True
+        self.draw_button.setEnabled(False)
+        candidates = result.pool.candidates() if result.pool else []
+        self.roll.start_roll(candidates, result.picked)
+        if self.secondary:
+            self.secondary.start_roll(candidates, result.picked)
+
+    def _on_roll_finished(self, results):
+        self._rolling = False
+        if results and self.progress:
+            for student in results:
+                self.progress.mark_drawn(student.sid)
+            self._save_progress()
+        self._refresh_status()
+        if self.secondary:
+            self.secondary.show_results(results)
+
+    def _reset_round(self):
+        if not self.progress or not self.progress.drawn:
+            return
+        answer = QMessageBox.question(
+            self,
+            "重置本轮",
+            "把今天已经抽过的记录清空？名单和其它设置不受影响。",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        self.progress.reset_drawn()
+        self._save_progress()
+        self.roll.clear()
+        self._refresh_status()
+
+    def _release_one(self):
+        if not self.room or not self.progress or not self.progress.drawn:
+            return
+        names = []
+        mapping = {}
+        for sid in self.progress.drawn:
+            student = self.room.find(sid)
+            if student is None:
+                continue
+            names.append(student.name)
+            mapping[student.name] = sid
+        if not names:
+            return
+        name, ok = QInputDialog.getItem(self, "放回单人", "选择要放回的人：", names, 0, False)
+        if not ok or not name:
+            return
+        if self.progress.release(mapping[name]):
+            self._save_progress()
+            self._refresh_status()
+            self.roll.set_hint("已把 %s 放回候选池" % name)
+
+    # ------------------------------------------------------------------ 名单
+    def _new_class(self):
+        name, ok = QInputDialog.getText(self, "新建班级", "班级名称（例如 高一(3)班）：")
+        if not ok or not name.strip():
+            return
+        try:
+            room = self.store.create_class(name.strip())
+        except StoreError as exc:
+            QMessageBox.warning(self, "新建失败", str(exc))
+            return
+        self._refresh_classes(select_cid=room.cid)
+
+    def _import_file(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "选择名单文件",
+            self.data_dir,
+            "名单文件 (*.txt *.csv *.xlsx);;所有文件 (*.*)",
+        )
+        if not path:
+            return
+        try:
+            result = importer.import_file(path)
+        except importer.ImportError_ as exc:
+            QMessageBox.warning(self, "导入失败", str(exc))
+            return
+        self._apply_import(result)
+
+    def _import_clipboard(self):
+        text = QApplication.clipboard().text()
+        if not text.strip():
+            QMessageBox.information(self, "剪贴板是空的", "先复制一份名单（每行一个名字也可以）。")
+            return
+        self._apply_import(importer.import_text(text))
+
+    def _apply_import(self, result):
+        if not result.names:
+            QMessageBox.information(
+                self,
+                "没认出名字",
+                "这份内容里没有识别到姓名。\n\n%s" % result.summary(),
+            )
+            return
+
+        if not self.room:
+            room_name, ok = QInputDialog.getText(
+                self, "新建班级", "识别到 %d 人，给这个班级起个名字：" % len(result.names)
+            )
+            if not ok or not room_name.strip():
+                return
+            students = [Student(sid=new_id(), name=name) for name in result.names]
+            try:
+                room = self.store.create_class(room_name.strip(), students)
+            except StoreError as exc:
+                QMessageBox.warning(self, "新建失败", str(exc))
+                return
+            self._refresh_classes(select_cid=room.cid)
+            return
+
+        existing = set(crypto.normalize_key(student.name) for student in self.room.students)
+        added = [name for name in result.names if crypto.normalize_key(name) not in existing]
+        if not added:
+            QMessageBox.information(self, "没有新名字", "识别到的 %d 人都已经在名单里了。" % len(result.names))
+            return
+
+        answer = QMessageBox.question(
+            self,
+            "确认导入",
+            "%s\n\n将新增 %d 人到「%s」，重复的会自动跳过。" % (result.summary(), len(added), self.room.name),
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.Yes,
+        )
+        if answer != QMessageBox.Yes:
+            return
+
+        for name in added:
+            self.room.students.append(Student(sid=new_id(), name=name))
+        self.room.touch()
+        self._save_class()
+        self._refresh_status()
+        QMessageBox.information(self, "导入完成", "新增 %d 人，现在共 %d 人。" % (len(added), len(self.room.students)))
+
+    def _open_roster(self):
+        if not self.room or not self.progress:
+            return
+        dialog = RosterDialog(self.room, self.progress, self)
+        if dialog.exec_() == RosterDialog.Accepted:
+            self.room.touch()
+            self._save_class()
+            self._save_progress()
+            self._refresh_status()
+
+    # ------------------------------------------------------------------ 其它
+    def _on_class_changed(self, index):
+        if self._loading:
+            return
+        cid = self.class_box.itemData(index)
+        if cid:
+            self._load_class(cid)
+
+    def _on_control_changed(self, *_args):
+        if self._loading or not self.room:
+            return
+        settings = self.room.settings
+        settings["mode"] = self.mode_box.currentData() or MODE_RANDOM
+        settings["replace"] = bool(self.replace_box.isChecked())
+        settings["multi"] = int(self.multi_box.currentData() or 1)
+        self.room.touch()
+        self._save_class()
+        self._refresh_status()
+
+    def _toggle_secondary(self, checked):
+        if checked:
+            if self.secondary is None:
+                self.secondary = SecondaryWindow(self.mode, self)
+                self.secondary.closed.connect(self._on_secondary_closed)
+            self.secondary.open_on_second_screen()
+            if self.roll.results():
+                self.secondary.show_results(self.roll.results())
+            self.secondary.set_status(self.stat_label.text())
+        else:
+            if self.secondary:
+                self.secondary.close()
+
+    def _on_secondary_closed(self):
+        self.secondary_button.setChecked(False)
 
     def _open_data_dir(self):
-        target = paths.ensure_dir(paths.default_data_dir())
+        self._open_path(self.data_dir)
+
+    def _open_logs_dir(self):
+        path = paths.logs_dir(self.data_dir)
+        paths.ensure_dir(path)
+        self._open_path(path)
+
+    def _open_path(self, path):
         try:
-            os.startfile(target)
+            os.startfile(path)  # noqa: S606 —— Windows 专属，用系统默认程序打开目录
         except Exception as exc:
-            QMessageBox.warning(
-                self, version.APP_NAME, "无法打开目录：\n%s\n\n%s" % (target, exc)
-            )
+            QMessageBox.information(self, "打开失败", "%s\n%s" % (path, exc))
+
+    def _about(self):
+        QMessageBox.about(
+            self,
+            "关于",
+            "<b>%s</b> v%s<br><br>纯绿色便携版，所有数据都在程序目录旁的 ClassData 里。<br>"
+            "数据目录：%s<br>运行环境：Python %s"
+            % (version.APP_NAME, version.VERSION, self.data_dir, _python_version()),
+        )
+
+    def closeEvent(self, event):
+        if self.secondary:
+            self.secondary.close()
+            self.secondary = None
+        self._save_progress()
+        super(MainWindow, self).closeEvent(event)
+
+
+def _describe_empty(pool):
+    from app.engine import pool as pool_mod
+
+    return pool_mod.describe_empty(pool)
+
+
+def _python_version():
+    import sys
+
+    return "%s (%d 位)" % (sys.version.split()[0], 8 * __import__("struct").calcsize("P"))
+
+
+__all__ = ["MainWindow", "EMPTY_HINT"]
