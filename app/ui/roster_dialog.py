@@ -8,7 +8,6 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QAbstractSpinBox,
-    QCheckBox,
     QComboBox,
     QDialog,
     QDoubleSpinBox,
@@ -23,6 +22,7 @@ from PyQt5.QtWidgets import (
 )
 
 from app.models import GROUP_LABELS, GROUP_ORDER, WEIGHT_MAX, WEIGHT_MIN
+from app.ui.widgets import CellCheck
 
 COLUMNS = ("姓名", "分组", "权重", "今日请假", "免抽")
 
@@ -57,6 +57,8 @@ class RosterWidget(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.table.verticalHeader().setDefaultSectionSize(32)
         header = self.table.horizontalHeader()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(0, QHeaderView.Stretch)
@@ -178,32 +180,19 @@ class RosterDialog(QDialog):
 
 
 def _centered_check(checked):
-    box = QCheckBox()
-    box.setChecked(bool(checked))
-    wrapper = QWidget()
-    layout = QHBoxLayout(wrapper)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setAlignment(Qt.AlignCenter)
-    layout.addWidget(box)
-    return wrapper
+    # 用 CellCheck 而不是 QCheckBox：整格都能点，样式和大界面的勾选框一致
+    return CellCheck(bool(checked))
 
 
-def _checked(wrapper):
-    layout = wrapper.layout()
-    if layout is None or layout.count() == 0:
-        return False
-    item = layout.itemAt(0)
-    widget = item.widget()
-    return bool(widget.isChecked()) if isinstance(widget, QCheckBox) else False
+def _checked(widget):
+    if isinstance(widget, CellCheck):
+        return widget.isChecked()
+    return False
 
 
-def _set_checked(wrapper, value):
-    layout = wrapper.layout()
-    if layout is None or layout.count() == 0:
-        return
-    widget = layout.itemAt(0).widget()
-    if isinstance(widget, QCheckBox):
-        widget.setChecked(bool(value))
+def _set_checked(widget, value):
+    if isinstance(widget, CellCheck):
+        widget.setChecked(value)
 
 
 __all__ = ["RosterWidget", "RosterDialog", "COLUMNS"]

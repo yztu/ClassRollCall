@@ -73,6 +73,13 @@ class Student(object):
     active: bool = True
     note: str = ""
 
+    def __post_init__(self):
+        # 直接 Student(name="张三") 构造时 sid 会是空串；如果放任不管，
+        # 全班 sid 都是 ""，"请假/免抽/已抽"就会互相串味（所有勾都变成勾上）。
+        # from_dict 里已经补了 sid，这里是给程序内构造兜底。
+        if not str(self.sid or "").strip():
+            self.sid = new_id()
+
     def to_dict(self):
         return {
             "sid": self.sid,

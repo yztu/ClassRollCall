@@ -6,7 +6,7 @@
 """
 import os
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QDesktopServices, QKeySequence
 from PyQt5.QtWidgets import (
     QApplication,
@@ -75,6 +75,15 @@ class MainWindow(QMainWindow):
 
         layout.addWidget(self._build_header())
         layout.addWidget(self._build_warning())
+
+        # 提示条（人数不满、池空原因等）：放顶部，带底色，不遮挡名字
+        self.notice_label = QLabel("")
+        self.notice_label.setObjectName("Notice")
+        self.notice_label.setWordWrap(True)
+        self.notice_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.notice_label.hide()
+        layout.addWidget(self.notice_label)
+        self._notice_token = 0
 
         self.roll = RollView(self, self.mode)
         self.roll.finished.connect(self._on_roll_finished)
@@ -297,6 +306,22 @@ class MainWindow(QMainWindow):
         self.multi_box.setCurrentIndex(max(0, self.multi_box.findData(int(settings.get("multi", 1) or 1))))
         self._loading = False
 
+    def _show_notice(self, text, seconds=8):
+        """顶部提示条：带底色、可自动消失。token 用来防止旧的定时器把新提示关掉。"""
+        self._notice_token += 1
+        token = self._notice_token
+        if not text:
+            self.notice_label.hide()
+            return
+        self.notice_label.setText(text)
+        self.notice_label.show()
+        if seconds:
+            QTimer.singleShot(seconds * 1000, lambda: self._hide_notice(token))
+
+    def _hide_notice(self, token):
+        if token == self._notice_token:
+            self.notice_label.hide()
+
     def _refresh_status(self):
         if not self.room or not self.progress:
             self.stat_label.setText("已抽 0 / 共 0")
@@ -343,10 +368,10 @@ class MainWindow(QMainWindow):
         # 人数不满时给一句明确提示：老师点了"连抽 5 人"只出来 3 人，
         # 不说明白会以为程序出错。提示放状态栏，不打断课堂。
         if result.reason == "partial" and result.message:
+            self._show_notice(result.message)
             self.statusBar().showMessage(result.message, 8000)
-            self.roll.set_note(result.message)
         else:
-            self.roll.set_note("")
+            self._show_notice("")
 
     def _on_roll_finished(self, results):
         self._rolling = False

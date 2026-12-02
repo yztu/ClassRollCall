@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """后台面板：名单 / 抽选规则 / 统计导出。
 
 主屏永远只显示名字和"已抽 X / 共 Y"；权重、分层系数、免抽标记、统计数据
@@ -141,6 +141,8 @@ class AdminPanel(QDialog):
         self.stats_table.setHorizontalHeaderLabels(list(STAT_COLUMNS))
         self.stats_table.verticalHeader().setVisible(False)
         self.stats_table.setAlternatingRowColors(True)
+        self.stats_table.setShowGrid(False)
+        self.stats_table.verticalHeader().setDefaultSectionSize(32)
         self.stats_table.setEditTriggers(QTableWidget.NoEditTriggers)
         header = self.stats_table.horizontalHeader()
         header.setStretchLastSection(False)

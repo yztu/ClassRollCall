@@ -131,6 +131,10 @@ def _run_selftest(report_path):
         result = importer.import_text("姓名\n1. 张三\n张 三\n李四")
         if result.names != ["张三", "李四"]:
             raise RuntimeError("清洗结果异常: %s" % result.names)
+        students = importer.build_students(result.names)
+        sids = [student.sid for student in students]
+        if len(set(sids)) != len(sids) or not all(sids):
+            raise RuntimeError("学生 sid 没有唯一生成: %s" % sids)
         return "清洗/去重正常（%d 人）" % len(result.names)
 
     def _progress():

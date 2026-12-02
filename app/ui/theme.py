@@ -8,8 +8,9 @@
 
 颜色统一从这里取，界面代码里不要再出现字面色值。
 """
-from PyQt5.QtCore import QPointF, Qt
-from PyQt5.QtGui import QColor, QFont, QPainterPath
+from PyQt5.QtCore import QPointF, QRectF, Qt
+from PyQt5.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PyQt5.QtWidgets import QProxyStyle, QStyle
 
 MODE_PERFORMANCE = "performance"
 MODE_QUALITY = "quality"
@@ -25,13 +26,18 @@ COLORS = {
     "muted": "#6b7c93",
     "faint": "#9aa8ba",
     "line": "#d8e0ea",
+    "line_dark": "#b7c4d4",
     "accent": "#2f6fed",
     "accent_dark": "#1f55c4",
     "accent_soft": "#e9f0ff",
     "ok": "#0f9d58",
     "warn": "#c26a00",
+    "warn_soft": "#fff6e5",
+    "warn_line": "#f0c99a",
     "danger": "#d93025",
 }
+
+CHECK_SIZE = 20
 
 FONT_FAMILY = "Microsoft YaHei UI"
 
@@ -189,6 +195,13 @@ def build_qss(mode=MODE_PERFORMANCE):
         border: 1px solid %(line)s;
         gridline-color: %(line)s;
     }
+    QTableWidget::item:hover, QTableView::item:hover {
+        background: %(accent_soft)s;
+    }
+    QTableWidget::item:selected, QTableView::item:selected {
+        background: %(accent_soft)s;
+        color: %(ink)s;
+    }
     QHeaderView::section {
         background: %(bg)s;
         color: %(muted)s;
@@ -232,6 +245,13 @@ def build_qss(mode=MODE_PERFORMANCE):
         border: none;
         background: transparent;
     }
+    QLabel#Notice {
+        background: %(warn_soft)s;
+        color: %(warn)s;
+        border: 1px solid %(warn_line)s;
+        border-radius: %(radius)dpx;
+        padding: 8px 12px;
+    }
     """ % {
         "bg": c["bg"],
         "card": c["card"],
@@ -242,16 +262,87 @@ def build_qss(mode=MODE_PERFORMANCE):
         "accent": c["accent"],
         "accent_dark": c["accent_dark"],
         "accent_soft": c["accent_soft"],
+        "warn": c["warn"],
+        "warn_soft": c["warn_soft"],
+        "warn_line": c["warn_line"],
         "family": FONT_FAMILY,
         "radius": radius,
     }
 
 
+def paint_check(painter, rect, checked, hover=False, enabled=True):
+    """画一个勾选框：选中是实心蓝底 + 白对号，未选是白底细边。
+
+    不用图片资源（便携版打包少一个坑），也不用矢量外的花活，纯 QPainter。
+    """
+    painter.save()
+    painter.setRenderHint(QPainter.Antialiasing, True)
+    side = min(rect.width(), rect.height(), CHECK_SIZE)
+    box = QRectF(
+        rect.center().x() - side / 2.0,
+        rect.center().y() - side / 2.0,
+        side,
+        side,
+    )
+    radius = side * 0.22
+
+    if checked:
+        if not enabled:
+            fill = QColor(COLORS["faint"])
+        elif hover:
+            fill = QColor("#4a86f7")
+        else:
+            fill = QColor(COLORS["accent"])
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(fill)
+        painter.drawRoundedRect(box, radius, radius)
+
+        pen = QPen(QColor("#ffffff"), max(1.6, side * 0.14))
+        pen.setCapStyle(Qt.RoundCap)
+        pen.setJoinStyle(Qt.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        path = QPainterPath()
+        path.moveTo(box.left() + side * 0.26, box.top() + side * 0.53)
+        path.lineTo(box.left() + side * 0.44, box.top() + side * 0.71)
+        path.lineTo(box.left() + side * 0.76, box.top() + side * 0.32)
+        painter.drawPath(path)
+    else:
+        edge = QColor(COLORS["accent"]) if hover else QColor(COLORS["line_dark"])
+        painter.setPen(QPen(edge, 1.5))
+        # 悬停时底色变浅蓝，鼠标扫过去能看出"这一格可以点"
+        painter.setBrush(Qt.NoBrush if not hover else QColor(COLORS["accent_soft"]))
+        painter.drawRoundedRect(box.adjusted(0.8, 0.8, -0.8, -0.8), radius, radius)
+
+    painter.restore()
+
+
+class FlatStyle(QProxyStyle):
+    """在 Fusion 之上只改勾选框的绘制，其它控件保持 Qt 原生行为。"""
+
+    def __init__(self):
+        super(FlatStyle, self).__init__("Fusion")
+
+    def pixelMetric(self, metric, option=None, widget=None):
+        if metric in (QStyle.PM_IndicatorWidth, QStyle.PM_IndicatorHeight):
+            return CHECK_SIZE + 4
+        return super(FlatStyle, self).pixelMetric(metric, option, widget)
+
+    def drawPrimitive(self, element, option, painter, widget=None):
+        if element == QStyle.PE_IndicatorCheckBox:
+            state = option.state
+            checked = bool(state & QStyle.State_On)
+            hover = bool(state & QStyle.State_MouseOver)
+            enabled = bool(state & QStyle.State_Enabled)
+            paint_check(painter, QRectF(option.rect), checked, hover, enabled)
+            return
+        super(FlatStyle, self).drawPrimitive(element, option, painter, widget)
+
+
 def apply_theme(app, mode=MODE_PERFORMANCE):
     """给 QApplication 套主题。高 DPI 已在 main.py 里处理，这里只负责观感。"""
-    # Fusion 是 Qt 自带的扁平风格，各 Windows 版本表现一致（Win7 也一样），
-    # 而且勾选框自带对号，比自己用 QSS 画更靠谱。
-    app.setStyle("Fusion")
+    # Fusion 各 Windows 版本表现一致（Win7 也一样），再叠一层只改勾选框的代理风格。
+    app.setStyle(FlatStyle())
     app.setStyleSheet(build_qss(mode))
     app.setFont(base_font(10))
 
@@ -265,6 +356,9 @@ __all__ = [
     "COLORS",
     "FONT_FAMILY",
     "color",
+    "paint_check",
+    "FlatStyle",
+    "CHECK_SIZE",
     "frame_interval",
     "base_font",
     "cut_path",

@@ -33,7 +33,6 @@ class RollView(QWidget):
         self._ticker = []
         self._display = ""
         self._hint = IDLE_HINT
-        self._note = ""
         self._running = False
         self._frame = 0
         self._frames = 0
@@ -57,10 +56,6 @@ class RollView(QWidget):
         if not self._running and not self._results:
             self.update()
 
-    def set_note(self, text):
-        """卡片底部的小字提示（例如"人数不满"），空字符串表示不显示。"""
-        self._note = text or ""
-        self.update()
 
     def is_rolling(self):
         return self._running
@@ -158,10 +153,6 @@ class RollView(QWidget):
         else:
             self._draw_idle(painter, inner)
 
-        if self._note:
-            painter.setPen(theme.color("warn"))
-            note_rect = QRectF(rect.left() + 24, rect.bottom() - 30, rect.width() - 48, 22)
-            self._draw_centered(painter, note_rect, self._note, max_size=13, bold=False)
 
     def _draw_idle(self, painter, rect):
         painter.setPen(theme.color("faint"))

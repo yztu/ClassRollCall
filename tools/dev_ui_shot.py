@@ -88,7 +88,7 @@ def main():
     window.multi_box.setCurrentIndex(window.multi_box.findData(8))
     partial = window.engine.draw(window.room, window.progress)
     window.roll.set_results(partial.picked)
-    window.roll.set_note(partial.message)
+    window._show_notice(partial.message, seconds=0)
     window._refresh_status()
     shot(window, "04_partial.png")
 
