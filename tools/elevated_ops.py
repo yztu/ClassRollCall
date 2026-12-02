@@ -53,7 +53,8 @@ def _task_mem():
         return _payload(
             "mem",
             False,
-            "没能获得 SeDebugPrivilege，无法操作其它进程。",
+            "没能获得 SeDebugPrivilege，无法操作其它进程。%s"
+            % (privilege.last_error_detail() or ""),
             scanned=0,
             released=0,
             freed_mb=0,
@@ -61,7 +62,18 @@ def _task_mem():
 
     kernel32 = ctypes.windll.kernel32
     psapi = ctypes.windll.psapi
+    # 句柄是 64 位值，不声明签名会被当成 32 位 int 截断（错误 6 就是这么来的）
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    psapi.EnumProcesses.argtypes = [
+        ctypes.POINTER(wintypes.DWORD),
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
     psapi.EnumProcesses.restype = wintypes.BOOL
+    psapi.EmptyWorkingSet.argtypes = [wintypes.HANDLE]
+    psapi.EmptyWorkingSet.restype = wintypes.BOOL
 
     capacity = 1024
     while True:

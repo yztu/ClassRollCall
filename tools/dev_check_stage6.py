@@ -45,6 +45,19 @@ def main():
     check("require_admin 返回 (bool, 文案)", isinstance(allowed, bool) and isinstance(text, str))
     check("说明文案不为空", len(text) > 4, text)
 
+    check(
+        "特权开关机制可用（SeChangeNotifyPrivilege 普通进程也能拿）",
+        privilege._enable("SeChangeNotifyPrivilege") is True,
+        privilege.last_error_detail(),
+    )
+    if not admin:
+        check("非管理员开 SeDebug 会失败", privilege._enable("SeDebugPrivilege") is False)
+        check(
+            "失败时能给出 Windows 错误码",
+            "错误" in privilege.last_error_detail(),
+            privilege.last_error_detail(),
+        )
+
     section("2. SYSTEMTIME 换算")
     naive = datetime.datetime(2026, 12, 2, 9, 50, 0, 123000)
     value = systime.to_systemtime(naive)

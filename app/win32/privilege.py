@@ -28,6 +28,45 @@ class TOKEN_PRIVILEGES(ctypes.Structure):
     _fields_ = [("PrivilegeCount", wintypes.DWORD), ("Privileges", LUID_AND_ATTRIBUTES * 1)]
 
 
+def _bind():
+    """统一声明 Win32 签名。
+
+    不声明会踩两个坑：GetCurrentProcess() 返回伪句柄 -1，ctypes 默认按 int 处理，
+    64 位下高 32 位丢失，OpenProcessToken 直接拿到无效句柄（错误 6）。
+    """
+    kernel32 = ctypes.windll.kernel32
+    advapi = ctypes.windll.advapi32
+
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    kernel32.SetLastError.argtypes = [wintypes.DWORD]
+    kernel32.GetLastError.restype = wintypes.DWORD
+
+    advapi.LookupPrivilegeValueW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.LPCWSTR,
+        ctypes.POINTER(LUID),
+    ]
+    advapi.LookupPrivilegeValueW.restype = wintypes.BOOL
+    advapi.OpenProcessToken.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    advapi.OpenProcessToken.restype = wintypes.BOOL
+    advapi.AdjustTokenPrivileges.argtypes = [
+        wintypes.HANDLE,
+        wintypes.BOOL,
+        ctypes.POINTER(TOKEN_PRIVILEGES),
+        wintypes.DWORD,
+        ctypes.POINTER(TOKEN_PRIVILEGES),
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    advapi.AdjustTokenPrivileges.restype = wintypes.BOOL
+    return kernel32, advapi
+
+
 def is_admin():
     # type: () -> bool
     try:
@@ -36,14 +75,33 @@ def is_admin():
         return False
 
 
+ERROR_SUCCESS = 0
+ERROR_NOT_ALL_ASSIGNED = 1300
+ERROR_PRIVILEGE_NOT_HELD = 1314
+
+_last_denied = {"name": "", "code": 0}
+
+
+def last_error_detail():
+    # type: () -> str
+    """最近一次开特权失败的说明，直接拼进给老师看的结果里。"""
+    data = _last_denied
+    if not data.get("name"):
+        return ""
+    return "%s 失败（Windows 错误 %d）" % (data["name"], data["code"])
+
+
 def _enable(name):
     # type: (str) -> bool
     """打开单个特权。失败返回 False（比如普通权限下改时间）。"""
-    advapi = ctypes.windll.advapi32
-    kernel32 = ctypes.windll.kernel32
+    kernel32, advapi = _bind()
+    _last_denied["name"] = ""
+    _last_denied["code"] = 0
 
     luid = LUID()
     if not advapi.LookupPrivilegeValueW(None, name, ctypes.byref(luid)):
+        _last_denied["name"] = name
+        _last_denied["code"] = kernel32.GetLastError()
         return False
 
     token = wintypes.HANDLE()
@@ -52,6 +110,8 @@ def _enable(name):
         TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
         ctypes.byref(token),
     ):
+        _last_denied["name"] = name
+        _last_denied["code"] = kernel32.GetLastError()
         return False
 
     try:
@@ -59,13 +119,19 @@ def _enable(name):
         privileges.PrivilegeCount = 1
         privileges.Privileges[0].Luid = luid
         privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED
+
+        # 关键：先把 last error 清零。AdjustTokenPrivileges 成功时不会重置它，
+        # 不先清零就会读到之前遗留的 1300/1314，把成功当失败。
+        kernel32.SetLastError(ERROR_SUCCESS)
         result = advapi.AdjustTokenPrivileges(
             token, False, ctypes.byref(privileges), 0, None, None
         )
-        if not result:
+        code = kernel32.GetLastError()
+        if not result or code not in (ERROR_SUCCESS,):
+            _last_denied["name"] = name
+            _last_denied["code"] = code or 5
             return False
-        # AdjustTokenPrivileges 即使成功也可能"部分成功"，必须再看 GetLastError
-        return kernel32.GetLastError() == 0
+        return True
     finally:
         kernel32.CloseHandle(token)
 
