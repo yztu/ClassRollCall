@@ -3,4 +3,4 @@
 
 APP_NAME = "智能班级点名器"
 APP_ID = "ClassRollCall"
-VERSION = "0.0.1"
+VERSION = "1.0.2"

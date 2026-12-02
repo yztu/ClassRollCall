@@ -96,4 +96,4 @@ dist\ClassRollCall\ClassRollCall.exe --selftest --selftest-report report.json
 - [开发计划与验收标准](docs/开发计划.md)
 
 # 许可证
-采用WTFPL协议
+采用MIT协议
