@@ -20,3 +20,4 @@ requirements.lock.txt
 # 本地开发用的依赖 / pip 临时目录（由 tools/dev_fetch_deps.py 生成，不入库）
 .pkgs/
 .pip_tmp/
+/ClassRollCall.exe

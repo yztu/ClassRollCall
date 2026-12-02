@@ -201,7 +201,7 @@ class Toolbox(QDialog):
             pass
 
         if not privilege.is_admin():
-            from app.ui import dialogs
+            from app.ui import dialogs, shell
 
             agreed = dialogs.ask(
                 self,
@@ -226,6 +226,13 @@ class Toolbox(QDialog):
             if handle is not None and int(handle) <= 32:
                 code = int(handle)
                 if code == 5:
+                    # 受管控目录里的进程常常连 UAC 窗口都弹不出来
+                    self._say(
+                        "系统拒绝了这次提权（错误 5）。常见原因是程序文件夹被安全软件 / "
+                        "沙箱 / 网盘同步“托管”了，UAC 窗口弹不出来。把整个文件夹移到桌面或 "
+                        "D:\\ 下再试，也可以右键 ClassRollCall.exe →「以管理员身份运行」。"
+                    )
+                elif code == 5:
                     self._say("系统拒绝了这次提权（错误 5），可能是策略限制。")
                 elif code in (31, 32):
                     self._say("找不到要运行的程序（错误 %d）。" % code)
@@ -303,10 +310,12 @@ class Toolbox(QDialog):
     def _open_logs(self):
         target = os.path.join(self.data_dir, "logs")
         util.safe_makedirs(target)
-        try:
-            os.startfile(target)
+        ok, error = shell.open_path(target)
+        if ok:
             self._say("已打开日志目录。")
-        except OSError as error:
+        elif shell.RESTRICTED_HINT:
+            self._say("打不开目录：%s %s" % (error, shell.RESTRICTED_HINT))
+        else:
             self._say("打不开目录：%s" % error)
 
     def _export_csv(self):

@@ -31,7 +31,7 @@ from app import config, crypto, importer, logging_setup, paths, version
 from app.engine import Engine
 from app.models import GROUP_LABELS, MODE_RANDOM, MODE_WEIGHTED, Student, new_id
 from app.store import Store, StoreError
-from app.ui import dialogs, theme
+from app.ui import dialogs, shell, theme
 from app.ui.roll_view import RollView
 from app.ui.admin_panel import AdminPanel
 from app.ui.secondary_window import SecondaryWindow
@@ -566,10 +566,10 @@ class MainWindow(QMainWindow):
         self._open_path(path)
 
     def _open_path(self, path):
-        try:
-            os.startfile(path)  # noqa: S606 —— Windows 专属，用系统默认程序打开目录
-        except Exception as exc:
-            dialogs.inform(self, "打开失败", "%s\n%s" % (path, exc))
+        ok, error = shell.open_path(path)
+        if ok:
+            return
+        dialogs.inform(self, "打开失败", "%s\n\n%s" % (path, error))
 
     def _about(self):
         QMessageBox.about(
