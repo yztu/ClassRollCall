@@ -1,0 +1,125 @@
+name: build-win32
+
+# 只做一件事：在 GitHub 的 Windows 机器上用 Python 3.8.10 (x86) 出绿色便携包。
+# 本地只有高版本 Python，因此 3.9+ 语法必须在这里被拦住。
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.8.10"
+  APP_NAME: ClassRollCall
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 40
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python 3.8.10 (x86)
+        id: setup_python
+        # 官方 manifest 里旧版本随时可能被归档，失败就走下面的兜底安装
+        continue-on-error: true
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          architecture: x86
+          check-latest: false
+
+      - name: 兜底安装 Python 3.8.10 (x86)
+        if: steps.setup_python.outcome != 'success'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          # 3.8.10 是 3.8 系列最后一个提供官方安装器的版本；
+          # python-3.8.10.exe 本身就带 32 位安装器（x64 版叫 -amd64.exe）
+          $url = "https://www.python.org/ftp/python/3.8.10/python-3.8.10.exe"
+          $installer = Join-Path $env:RUNNER_TEMP "python-3.8.10-x86.exe"
+          Write-Host "下载 $url"
+          Invoke-WebRequest -Uri $url -OutFile $installer -UseBasicParsing
+          $target = "C:\Python38-32"
+          $installArgs = @(
+            "/quiet", "InstallAllUsers=1", "TargetDir=$target",
+            "Include_pip=1", "Include_test=0",
+            "Shortcuts=0", "AssociateFiles=0", "PrependPath=0"
+          )
+          $proc = Start-Process -FilePath $installer -ArgumentList $installArgs -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Python 安装器返回 $($proc.ExitCode)" }
+          Add-Content -Path $env:GITHUB_PATH -Value $target
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $target "Scripts")
+
+      - name: 校验解释器版本与位数
+        shell: pwsh
+        run: |
+          python -c "import sys, struct; print(sys.version); print('位数', struct.calcsize('P') * 8); assert sys.version_info[:3] == (3, 8, 10), '必须是 3.8.10'; assert struct.calcsize('P') == 4, '必须是 32 位'"
+          python -m pip --version
+
+      - name: 安装依赖并固化解析结果
+        shell: pwsh
+        run: |
+          # pip 25 起要求 Python >= 3.9，这里锁在 25 以下
+          python -m pip install --upgrade "pip<25" wheel setuptools
+          # 只允许二进制轮子：PyQt5 没有 32 位 sdist，装错会直接失败而非误装 64 位
+          python -m pip install --only-binary=:all: -r requirements.txt
+          python -m pip install -r requirements-build.txt
+          python -m pip freeze | Out-File -Encoding utf8 requirements.lock.txt
+          Get-Content requirements.lock.txt
+
+      - name: 3.8 兼容性门禁
+        shell: pwsh
+        run: |
+          python -m compileall -q app tools main.py
+          if ($LASTEXITCODE -ne 0) { throw "compileall 失败" }
+          # vermin 专门拦 list[str] / dict | dict / str.removeprefix 这类 3.9+ 用法
+          vermin --violations --no-tips -t=3.8- app tools main.py
+          if ($LASTEXITCODE -ne 0) { throw "检测到 3.9+ 语法，Python 3.8 上会运行失败" }
+
+      - name: 源码级自检
+        shell: pwsh
+        run: |
+          python main.py --selftest --selftest-report selftest-src.json
+          if ($LASTEXITCODE -ne 0) { Get-Content selftest-src.json; throw "源码自检未通过" }
+          Get-Content selftest-src.json
+
+      - name: 打包（PyInstaller onedir）
+        shell: pwsh
+        run: |
+          python -m PyInstaller build.spec --noconfirm --clean --distpath dist --workpath build
+
+      - name: 产物自检
+        shell: pwsh
+        run: |
+          $exe = Join-Path "dist" "$env:APP_NAME\$env:APP_NAME.exe"
+          if (-not (Test-Path $exe)) { throw "未生成 $exe" }
+          $report = Join-Path $env:RUNNER_TEMP "selftest-frozen.json"
+          $proc = Start-Process -FilePath $exe -ArgumentList @("--selftest", "--selftest-report", $report) -Wait -PassThru
+          if (Test-Path $report) { Get-Content $report }
+          if ($proc.ExitCode -ne 0) { throw "打包产物自检失败，退出码 $($proc.ExitCode)" }
+
+      - name: 统计产物体积
+        shell: pwsh
+        run: |
+          $sum = (Get-ChildItem -Recurse "dist\$env:APP_NAME" |
+                  Measure-Object -Property Length -Sum).Sum / 1MB
+          "产物体积: {0:N1} MB" -f $sum
+
+      - name: 上传 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP_NAME }}-${{ env.PYTHON_VERSION }}-x86
+          path: |
+            dist/${{ env.APP_NAME }}
+            requirements.lock.txt
+          if-no-files-found: error
+          retention-days: 30

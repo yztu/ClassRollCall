@@ -1,0 +1,5 @@
+# 仅打包机（CI）需要，运行时不需要
+# PyInstaller 新版已逐步收紧 Python 3.8 支持，故限定区间，由 pip 在该区间内挑可用的 32 位轮子
+pyinstaller>=6.6,<6.12
+# 3.8 语法门禁：专门拦 list[str]、dict | dict、str.removeprefix 这类 3.9+ 用法
+vermin>=1.6,<2
