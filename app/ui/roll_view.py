@@ -140,7 +140,7 @@ class RollView(QWidget):
         painter.setRenderHint(QPainter.TextAntialiasing, True)
 
         rect = QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -1.0)
-        path = theme.cut_path(rect, 18, ("tl", "br"))
+        path = theme.corner_path(rect, 18, ("tl", "br"))
         # 只填充不描边：1px 描边在 125%/150% 缩放和 45° 切角上会被抗锯齿糊成
         # 一条发暗的斜线，看起来像"黑边"。卡片与背景本身就是两种浅色，够区分了。
         painter.fillPath(path, theme.color("card"))
@@ -194,7 +194,7 @@ class RollView(QWidget):
                 cell_w,
                 cell_h,
             )
-            cell_path = theme.cut_path(cell, 10, ("tl", "br"))
+            cell_path = theme.corner_path(cell, 10, ("tl", "br"))
             painter.fillPath(cell_path, theme.color("accent_soft"))
             painter.setPen(theme.color("ink"))
             self._draw_centered(painter, cell.adjusted(8, 6, -8, -6), student.name,

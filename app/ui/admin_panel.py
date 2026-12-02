@@ -175,7 +175,7 @@ class AdminPanel(QDialog):
                 box.setValue(float(weights.get(key, 1.0)))
             except (TypeError, ValueError):
                 box.setValue(1.0)
-                box.setButtonSymbols(QAbstractSpinBox.NoButtons)
+                box.setValue(1.0)
         minutes = int(settings.get("cooldown_minutes") or 0)
         index = self.cooldown_box.findData(minutes)
         if index < 0:

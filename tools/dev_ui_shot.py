@@ -27,8 +27,9 @@ NAMES = [
     "马晨曦", "朱一鸣", "胡诗涵", "郭子墨", "何梦琪", "高天宇",
 ]
 
-SHOT_DIR = os.path.join(ROOT, "ClassData", "_shots")
+SHOT_DIR = os.path.join(ROOT, "ClassData", os.environ.get("UI_SHOT_DIR", "_shots"))
 DATA_DIR = os.path.join(ROOT, "ClassData", "_ui_shot")
+CORNER = os.environ.get("UI_CORNER", "round")
 
 
 def prepare_store():
@@ -58,6 +59,7 @@ def main():
     store, room = prepare_store()
 
     app = QApplication(sys.argv[:1])
+    theme.set_corner_style(CORNER)
     theme.apply_theme(app, theme.MODE_PERFORMANCE)
 
     window = MainWindow(theme.MODE_PERFORMANCE, data_dir=DATA_DIR)

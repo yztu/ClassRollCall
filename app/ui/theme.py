@@ -39,6 +39,31 @@ COLORS = {
 
 CHECK_SIZE = 20
 
+# 视觉语言：cut = 45° 切角（原来的主力风格）；round = 圆角（更柔和）
+CORNER_CUT = "cut"
+CORNER_ROUND = "round"
+ROUND_RADIUS = 10
+
+_corner_style = CORNER_ROUND
+
+
+def set_corner_style(style):
+    global _corner_style
+    _corner_style = CORNER_CUT if style == CORNER_CUT else CORNER_ROUND
+
+
+def corner_style():
+    return _corner_style
+
+
+def corner_path(rect, cut_size=18, corners=("tl", "br")):
+    """按当前视觉语言给出卡片路径：切角或圆角。"""
+    if _corner_style == CORNER_ROUND:
+        path = QPainterPath()
+        path.addRoundedRect(rect, ROUND_RADIUS, ROUND_RADIUS)
+        return path
+    return cut_path(rect, cut_size, corners)
+
 FONT_FAMILY = "Microsoft YaHei UI"
 
 
@@ -104,7 +129,10 @@ def cut_path(rect, size=16, corners=("tl", "br")):
 
 def build_qss(mode=MODE_PERFORMANCE):
     """整体样式表。性能模式尽量只用边框和底色，不做阴影。"""
-    radius = 6 if mode == MODE_QUALITY else 0
+    if corner_style() == CORNER_ROUND:
+        radius = ROUND_RADIUS
+    else:
+        radius = 6 if mode == MODE_QUALITY else 0
     c = COLORS
     return """
     QWidget {

@@ -37,6 +37,10 @@ _LEADING_NUMBER_SPACE = re.compile(r"^\s*\d{1,3}\s+(?=\S)")
 _PAREN_NOTE = re.compile(r"[（(][^（()）]{0,20}[)）]")
 #: 用于把一行里用两格以上空白分开的名字拆开（"张三    李四"）
 _MULTI_SPACE = re.compile(r"\s{2,}")
+#: 说明文字（不是姓名）："以下是60个人名："、"名单如下"、"共61人"、"学生名单"
+_PREAMBLE = re.compile(
+    r"(人名|名单|如下|以下|下面|共\s*\d+\s*人|\d+\s*个人)"
+)
 #: 文本分隔符
 _FIELD_SPLIT = re.compile(r"[,，;；、\t]+")
 
@@ -87,6 +91,9 @@ def clean_name(raw) -> Optional[str]:
     if lowered in HEADER_WORDS or text in HEADER_WORDS:
         return None
     if lowered in NON_NAME_WORDS or text in NON_NAME_WORDS:
+        return None
+    # 说明文字不是姓名："以下是60个人名："、"名单如下"、"共61人"
+    if _PREAMBLE.search(text):
         return None
     if text.isdigit():
         return None

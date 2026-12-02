@@ -253,15 +253,20 @@ def _run_app():
     # 视觉模式：默认性能模式；阶段 5 接入显卡/内存自动检测后由检测结果决定，
     # 设置里的 visual_mode 是老师的"手动覆盖"入口。
     mode = theme.MODE_PERFORMANCE
+    corner = theme.CORNER_ROUND
     try:
         from app import config
 
         data_dir = config.resolve_data_dir().get("path") or paths.default_data_dir()
-        chosen = (config.load_settings(data_dir) or {}).get("visual_mode")
+        settings = config.load_settings(data_dir) or {}
+        chosen = settings.get("visual_mode")
         if chosen in (theme.MODE_PERFORMANCE, theme.MODE_QUALITY):
             mode = chosen
+        # 视觉语言：默认圆角（柔和、老师反馈更耐看），切角风格随时可以切回来
+        corner = settings.get("corner_style") or theme.CORNER_ROUND
     except Exception:
         pass
+    theme.set_corner_style(corner)
     theme.apply_theme(app, mode)
 
     from app.ui.main_window import MainWindow

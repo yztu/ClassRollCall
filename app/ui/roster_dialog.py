@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""后台名单面板：分组、权重、今日请假、免抽。
+"""后台名单面板：改名、分组、权重、今日请假、免抽。
 
 这些就是"大屏上绝对不能出现"的东西，所以它们在独立对话框里，
 主窗口只会显示一句"已抽 X / 共 Y"，不暴露任何权重/分层信息。
@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -21,7 +22,14 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from app.models import GROUP_LABELS, GROUP_ORDER, WEIGHT_MAX, WEIGHT_MIN
+from app import crypto
+from app.models import (
+    GROUP_LABELS,
+    GROUP_ORDER,
+    WEIGHT_MAX,
+    WEIGHT_MIN,
+    Student,
+)
 from app.ui.widgets import CellCheck
 
 COLUMNS = ("姓名", "分组", "权重", "今日请假", "免抽")
@@ -34,10 +42,6 @@ class RosterWidget(QWidget):
         super(RosterWidget, self).__init__(parent)
         self.room = room
         self.progress = progress
-        self._group_boxes = []
-        self._weight_boxes = []
-        self._absent_boxes = []
-        self._excluded_boxes = []
         self._build()
         self._fill()
 
@@ -55,17 +59,16 @@ class RosterWidget(QWidget):
         self.table.setHorizontalHeaderLabels(list(COLUMNS))
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        # 姓名可以直接双击改；其它三列是控件
+        self.table.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
         self.table.setAlternatingRowColors(True)
         self.table.setShowGrid(False)
         self.table.verticalHeader().setDefaultSectionSize(32)
         header = self.table.horizontalHeader()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(0, QHeaderView.Stretch)
-        header.setSectionResizeMode(1, QHeaderView.Fixed)
-        header.setSectionResizeMode(2, QHeaderView.Fixed)
-        header.setSectionResizeMode(3, QHeaderView.Fixed)
-        header.setSectionResizeMode(4, QHeaderView.Fixed)
+        for column in range(1, len(COLUMNS)):
+            header.setSectionResizeMode(column, QHeaderView.Fixed)
         # 固定列宽：ResizeToContents 会被竖向滚动条挤掉最后一列的标题
         self.table.setColumnWidth(1, 92)
         self.table.setColumnWidth(2, 84)
@@ -73,78 +76,142 @@ class RosterWidget(QWidget):
         self.table.setColumnWidth(4, 76)
         layout.addWidget(self.table, 1)
 
+        tools = QHBoxLayout()
+        tools.setSpacing(8)
+        self.add_button = QPushButton("添加学生")
+        self.add_button.clicked.connect(self.add_student)
+        tools.addWidget(self.add_button)
+
+        self.remove_button = QPushButton("删除选中")
+        self.remove_button.clicked.connect(self.remove_selected)
+        tools.addWidget(self.remove_button)
+
         self.clear_absent = QPushButton("清空今日请假")
         self.clear_absent.clicked.connect(self.clear_today_absent)
-        layout.addWidget(self.clear_absent, 0, Qt.AlignLeft)
+        tools.addWidget(self.clear_absent)
+        tools.addStretch(1)
+        layout.addLayout(tools)
 
     def _fill(self):
-        students = self.room.students
-        self.table.setRowCount(len(students))
+        self.table.setRowCount(0)
         absent = set(self.progress.absent)
         excluded = set(self.progress.excluded)
-
-        for row, student in enumerate(students):
-            name_item = QTableWidgetItem(student.name)
-            name_item.setFlags(name_item.flags() & ~Qt.ItemIsEditable)
-            self.table.setItem(row, 0, name_item)
-
-            group_box = QComboBox()
-            for key in GROUP_ORDER:
-                group_box.addItem(GROUP_LABELS[key], key)
-            group_box.setCurrentIndex(max(0, group_box.findData(student.group)))
-            self.table.setCellWidget(row, 1, group_box)
-            self._group_boxes.append(group_box)
-
-            weight_box = QDoubleSpinBox()
-            weight_box.setRange(WEIGHT_MIN, WEIGHT_MAX)
-            weight_box.setSingleStep(0.1)
-            weight_box.setDecimals(1)
-            weight_box.setValue(float(student.weight))
-            # 去掉丑陋的上下箭头，老师直接输入或滚轮微调
-            weight_box.setButtonSymbols(QAbstractSpinBox.NoButtons)
-            self.table.setCellWidget(row, 2, weight_box)
-            self._weight_boxes.append(weight_box)
-
-            absent_box = _centered_check(student.sid in absent)
-            self.table.setCellWidget(row, 3, absent_box)
-            self._absent_boxes.append(absent_box)
-
-            excluded_box = _centered_check(student.sid in excluded)
-            self.table.setCellWidget(row, 4, excluded_box)
-            self._excluded_boxes.append(excluded_box)
-
+        for student in self.room.students:
+            self._add_row(student, student.sid in absent, student.sid in excluded)
         self.refresh_summary()
 
-    def refresh_summary(self):
-        total = len(self.room.students)
-        absent = sum(1 for box in self._absent_boxes if _checked(box))
-        excluded = sum(1 for box in self._excluded_boxes if _checked(box))
-        self.summary.setText(
-            "共 %d 人 · 请假 %d · 免抽 %d。权重越大越容易被抽到；分组系数在加权模式里生效。"
-            % (total, absent, excluded)
-        )
+    def _add_row(self, student, absent=False, excluded=False):
+        row = self.table.rowCount()
+        self.table.insertRow(row)
+
+        name_item = QTableWidgetItem(student.name)
+        name_item.setData(Qt.UserRole, student.sid)
+        self.table.setItem(row, 0, name_item)
+
+        group_box = QComboBox()
+        for key in GROUP_ORDER:
+            group_box.addItem(GROUP_LABELS[key], key)
+        group_box.setCurrentIndex(max(0, group_box.findData(student.group)))
+        self.table.setCellWidget(row, 1, group_box)
+
+        weight_box = QDoubleSpinBox()
+        weight_box.setRange(WEIGHT_MIN, WEIGHT_MAX)
+        weight_box.setSingleStep(0.1)
+        weight_box.setDecimals(1)
+        weight_box.setValue(float(student.weight))
+        # 去掉丑陋的上下箭头，老师直接输入或滚轮微调
+        weight_box.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        self.table.setCellWidget(row, 2, weight_box)
+
+        self.table.setCellWidget(row, 3, CellCheck(bool(absent)))
+        self.table.setCellWidget(row, 4, CellCheck(bool(excluded)))
 
     # ------------------------------------------------------------------ 行为
+    def add_student(self):
+        student = Student(name="新同学")
+        self.room.students.append(student)
+        self._add_row(student)
+        self.refresh_summary()
+        row = self.table.rowCount() - 1
+        self.table.setCurrentCell(row, 0)
+        self.table.editItem(self.table.item(row, 0))
+
+    def remove_selected(self):
+        rows = sorted({index.row() for index in self.table.selectedIndexes()}, reverse=True)
+        if not rows:
+            QMessageBox.information(self, "删除学生", "先在表格里选中要删除的行。")
+            return
+        answer = QMessageBox.question(
+            self,
+            "删除学生",
+            "确定删除选中的 %d 名学生吗？\n（只会从本班名单里移除，不影响其它班级）" % len(rows),
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        for row in rows:
+            self.table.removeRow(row)
+
+    def refresh_summary(self):
+        total = self.table.rowCount()
+        absent = 0
+        excluded = 0
+        for row in range(total):
+            if _checked(self.table.cellWidget(row, 3)):
+                absent += 1
+            if _checked(self.table.cellWidget(row, 4)):
+                excluded += 1
+        self.summary.setText(
+            "共 %d 人 · 请假 %d · 免抽 %d。双击姓名可以改名；权重越大越容易被抽到，"
+            "分组系数在加权模式里生效。" % (total, absent, excluded)
+        )
+
     def clear_today_absent(self):
-        for box in self._absent_boxes:
-            _set_checked(box, False)
+        for row in range(self.table.rowCount()):
+            _set_checked(self.table.cellWidget(row, 3), False)
         self.refresh_summary()
 
     def apply(self):
         """把表格里的改动写回 room / progress（调用方负责落盘）。"""
+        old = {student.sid: student for student in self.room.students}
+        students = []
         absent = []
         excluded = []
-        for index, student in enumerate(self.room.students):
-            group_box = self._group_boxes[index]
-            student.group = group_box.itemData(group_box.currentIndex()) or student.group
-            student.weight = float(self._weight_boxes[index].value())
-            if _checked(self._absent_boxes[index]):
+        for row in range(self.table.rowCount()):
+            item = self.table.item(row, 0)
+            if item is None:
+                continue
+            sid = item.data(Qt.UserRole) or ""
+            base = old.get(sid)
+            name = crypto.normalize_name(item.text())
+            if not name:
+                # 名字被清空就保留原来的，避免出现"无名氏"行
+                name = base.name if base else "新同学"
+                item.setText(name)
+            student = base or Student(name=name)
+            student.name = name
+            group_box = self.table.cellWidget(row, 1)
+            if group_box is not None:
+                student.group = group_box.itemData(group_box.currentIndex()) or student.group
+            weight_box = self.table.cellWidget(row, 2)
+            if weight_box is not None:
+                student.weight = float(weight_box.value())
+            students.append(student)
+            if _checked(self.table.cellWidget(row, 3)):
                 absent.append(student.sid)
-            if _checked(self._excluded_boxes[index]):
+            if _checked(self.table.cellWidget(row, 4)):
                 excluded.append(student.sid)
 
+        self.room.students = students
         self.progress.absent = absent
         self.progress.excluded = excluded
+        # 被删掉的学生不该再留在"已抽"里，否则统计会出现幽灵条目
+        alive = {student.sid for student in students}
+        self.progress.drawn = [sid for sid in self.progress.drawn if sid in alive]
+        self.progress.history = [
+            pair for pair in self.progress.history if pair and pair[0] in alive
+        ]
 
 
 class RosterDialog(QDialog):
@@ -177,11 +244,6 @@ class RosterDialog(QDialog):
     def _accept(self):
         self.roster.apply()
         self.accept()
-
-
-def _centered_check(checked):
-    # 用 CellCheck 而不是 QCheckBox：整格都能点，样式和大界面的勾选框一致
-    return CellCheck(bool(checked))
 
 
 def _checked(widget):

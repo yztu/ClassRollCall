@@ -72,6 +72,9 @@ def test_importer():
     check("纯数字丢弃", importer.clean_name("12") is None)
     check("性别列丢弃", importer.clean_name("男") is None)
     check("全空白丢弃", importer.clean_name("   \u3000 ") is None)
+    check("说明文字丢弃 '以下是60个人名：'", importer.clean_name("以下是60个人名：") is None)
+    check("说明文字丢弃 '名单如下'", importer.clean_name("名单如下") is None)
+    check("说明文字丢弃 '共61人'", importer.clean_name("共61人") is None)
 
     result = importer.normalize_entries(["张三", "张 三", "张三 ", "李四"])
     check("按归一化去重", len(result.names) == 2 and result.duplicates == 2,
