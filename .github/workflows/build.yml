@@ -98,24 +98,22 @@ jobs:
       - name: 3.8 兼容性门禁
         shell: pwsh
         run: |
+          # 真的用 3.8.10 解释器编译一遍：3.8 读不懂的语法（match 之类）当场红
           python -m compileall -q app tools main.py
           if ($LASTEXITCODE -ne 0) { throw "compileall 失败" }
 
-          # vermin 是"包 + 控制台脚本"，没有 __main__，所以既不能直接敲 vermin，
-          # 也不能 python -m vermin（会报 No module named vermin.__main__）。
-          # 正确姿势：问 sysconfig 要 Scripts 目录，再拼出 vermin.exe 的绝对路径。
-          $scripts = python -c "import sysconfig; print(sysconfig.get_path('scripts'))"
-          $vermin = Join-Path $scripts "vermin.exe"
-          if (-not (Test-Path $vermin)) {
-            python -m pip install "vermin>=1.6,<2"
-            $vermin = Join-Path $scripts "vermin.exe"
-          }
-          if (-not (Test-Path $vermin)) { throw "找不到 vermin.exe（$vermin）" }
-          & $vermin --version
+          # vermin 的 -t 语义是"目标版本**或更小**"，写 -t=3.8- 等于要求兼容 2.x，
+          # 会把 3.2 才有的 os.makedirs(exist_ok) 也报成违规；而且它抓不到
+          # list[str] / str.removeprefix 这类运行时才炸的写法（实测判成 3.6）。
+          # 所以门禁换成自己的 AST 检查：只认"3.8 上会出错"的写法，不误报。
+          python tools/check_38.py
+          if ($LASTEXITCODE -ne 0) { throw "检测到 3.9+ 写法，Python 3.8 上会运行失败" }
 
-          # vermin 专门拦 list[str] / dict | dict / str.removeprefix 这类 3.9+ 用法
-          & $vermin --violations --no-tips -t=3.8- app tools main.py
-          if ($LASTEXITCODE -ne 0) { throw "检测到 3.9+ 语法，Python 3.8 上会运行失败" }
+          # 最硬的一道：让 3.8 解释器真的把界面模块 import 一遍。
+          # 语法检查抓不到 "注解在运行时求值" 这类错误（例如 typing 用错），
+          # import 一遍就一定会炸出来。
+          python -c "import app.ui.main_window, app.ui.admin_panel, app.ui.roll_view, app.ui.secondary_window, app.ui.roster_dialog, app.ui.shell, app.ui.toolbox; print('UI 模块在 3.8 下 import 通过')"
+          if ($LASTEXITCODE -ne 0) { throw "界面模块在 Python 3.8 下 import 失败" }
 
       - name: 源码级自检
         shell: pwsh
