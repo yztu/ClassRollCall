@@ -36,6 +36,7 @@ class RollView(QWidget):
         self._frame = 0
         self._frames = 0
         self._base_interval = theme.frame_interval()
+        self._fps = theme.FPS_DEFAULT
         self._rng = random.Random()
 
         self._timer = QTimer(self)
@@ -46,8 +47,15 @@ class RollView(QWidget):
         self.setMinimumSize(520, 300)
 
     # ------------------------------------------------------------------ 状态
-    def set_mode(self, mode):
-        self.update()
+    def set_fps(self, fps):
+        """弱显卡/小内存机器上把帧率压到 30，省得动画一顿一顿。"""
+        try:
+            fps = int(fps)
+        except (TypeError, ValueError):
+            fps = theme.FPS_DEFAULT
+        fps = max(theme.FPS_MIN, min(theme.FPS_MAX, fps))
+        self._base_interval = theme.frame_interval(fps)
+        self._fps = fps
 
     def set_hint(self, text):
         self._hint = text or IDLE_HINT

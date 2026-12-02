@@ -12,6 +12,7 @@
 """
 import argparse
 import ctypes
+import io
 import json
 import os
 import struct
@@ -178,6 +179,49 @@ def _run_selftest(report_path):
             raise RuntimeError("空池未正确识别")
         return "抽取与空池提示正常"
 
+    def _environment():
+        from app import perf
+
+        report = perf.detect(refresh=True)
+        if "fps" not in report or "light" not in report:
+            raise RuntimeError("探测结果字段不全: %s" % report)
+        weak = [name for name in ("Intel(R) HD Graphics 3000", "NVIDIA GeForce GT 710")]
+        strong = [name for name in ("Intel(R) UHD Graphics 630", "AMD Radeon HD 7850")]
+        from app.win32 import gpu
+
+        for name in weak:
+            if not gpu.is_weak_adapter(name):
+                raise RuntimeError("老显卡未识别: %s" % name)
+        for name in strong:
+            if gpu.is_weak_adapter(name):
+                raise RuntimeError("新显卡被误判: %s" % name)
+        return "fps=%s light=%s 显卡=%s" % (
+            report.get("fps"),
+            report.get("light"),
+            ",".join(report.get("gpu") or []) or "未知",
+        )
+
+    def _logging():
+        import shutil
+
+        from app import logging_setup, util
+
+        root = os.path.join(paths.default_data_dir(), "_selftest_logs")
+        shutil.rmtree(root, ignore_errors=True)
+        util.set_clock_offset(0.0)
+        logger = logging_setup.setup(root, echo=False)
+        logger.info("自检写入", count=1)
+        directory = os.path.join(root, "logs")
+        names = [name for name in os.listdir(directory) if name.endswith(".log")]
+        if not names:
+            raise RuntimeError("没有生成日志文件")
+        content = io.open(os.path.join(directory, names[0]), encoding="utf-8").read()
+        if not content.rstrip().endswith("count=1"):
+            raise RuntimeError("日志内容不完整: %s" % content.strip())
+        if not content.startswith("20"):
+            raise RuntimeError("日志时间戳格式不对: %s" % content[:40])
+        return "日志按天落盘，UTC 时间戳正常"
+
     run("python", _python)
     run("qt", _qt)
     run("exe_dir", _exe_dir)
@@ -188,6 +232,8 @@ def _run_selftest(report_path):
     run("importer", _importer)
     run("progress", _progress)
     run("engine", _engine)
+    run("environment", _environment)
+    run("logging", _logging)
 
     passed = all(item["ok"] for item in checks)
     report = {
@@ -248,6 +294,7 @@ def _run_app():
     # 必须持有引用，否则对象被回收后互斥信号量随之释放，单实例保护失效
     app.instance_lock = lock
 
+    from app import logging_setup, perf
     from app.ui import theme
 
     # 界面只有一套（性能型）：取消画质模式后不再有模式切换，
@@ -265,11 +312,41 @@ def _run_app():
     theme.set_corner_style(corner)
     theme.apply_theme(app)
 
+    # 日志与数据目录：日志时间戳用校准后的 UTC，见 app/logging_setup.py
+    log = logging_setup.setup(data_dir, echo=False)
+    log.info(
+        "应用启动",
+        version=version.VERSION,
+        frozen=int(paths.FROZEN),
+        data_dir=data_dir,
+        clock_sync="false",
+    )
+
+    # 环境探测只在启动时做一次：弱显卡/小内存机器把动画帧率压到 30
+    try:
+        report = perf.detect()
+        log.info(
+            "环境探测",
+            light=int(report.get("light")),
+            fps=report.get("fps"),
+            memory_total_mb=report.get("memory_total_mb"),
+            memory_available_mb=report.get("memory_available_mb"),
+            reasons=" / ".join(report.get("reasons") or []) or "无",
+        )
+    except Exception as error:
+        report = {"light": False, "fps": theme.FPS_DEFAULT, "reasons": []}
+        log.warning("环境探测失败", error=str(error))
+
     from app.ui.main_window import MainWindow
 
     window = MainWindow()
+    window.roll.set_fps(report.get("fps") or theme.FPS_DEFAULT)
+    window.set_environment_note(report)
     window.show()
-    return app.exec_()
+
+    exit_code = app.exec_()
+    log.info("应用退出", code=int(exit_code))
+    return exit_code
 
 
 def main(argv=None):

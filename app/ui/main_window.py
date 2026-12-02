@@ -27,7 +27,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from app import config, crypto, importer, paths, version
+from app import config, crypto, importer, logging_setup, paths, version
 from app.engine import Engine
 from app.models import GROUP_LABELS, MODE_RANDOM, MODE_WEIGHTED, Student, new_id
 from app.store import Store, StoreError
@@ -374,6 +374,7 @@ class MainWindow(QMainWindow):
 
     def _on_roll_finished(self, results):
         self._rolling = False
+        self._log("抽选结果确认", count=len(results or []))
         if results and self.progress:
             for student in results:
                 self.progress.mark_drawn(student.sid)
@@ -395,6 +396,7 @@ class MainWindow(QMainWindow):
             return
         self.progress.reset_drawn()
         self._save_progress()
+        self._log("重置本轮")
         self.roll.clear()
         self._refresh_status()
 
@@ -566,6 +568,24 @@ class MainWindow(QMainWindow):
             "数据目录：%s<br>运行环境：Python %s"
             % (version.APP_NAME, version.VERSION, self.data_dir, _python_version()),
         )
+
+    # ------------------------------------------------------------------ 环境提示
+    def set_environment_note(self, report):
+        """启动时一次性告知：机器较弱时已经把动画压低，省得老师以为卡了。"""
+        report = report or {}
+        if not report.get("light"):
+            return
+        reason = (report.get("reasons") or [""])[0]
+        self.statusBar().showMessage(
+            "已按轻量模式运行：%s（动画帧率 %d）" % (reason, report.get("fps") or theme.FPS_MIN),
+            8000,
+        )
+
+    def _log(self, message, **fields):
+        try:
+            logging_setup.get().info(message, **fields)
+        except Exception:
+            pass
 
     def closeEvent(self, event):
         if self.secondary:
