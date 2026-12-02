@@ -100,8 +100,18 @@ jobs:
         run: |
           python -m compileall -q app tools main.py
           if ($LASTEXITCODE -ne 0) { throw "compileall 失败" }
+
+          # 用 python -m 调 vermin：Scripts 目录不一定在 PATH 上，
+          # 直接写 vermin 会报 "not recognized as a name of a cmdlet"（踩过）
+          python -m vermin --version
+          if ($LASTEXITCODE -ne 0) {
+            python -m pip install "vermin>=1.6,<2"
+            python -m vermin --version
+            if ($LASTEXITCODE -ne 0) { throw "vermin 装不上，无法做语法门禁" }
+          }
+
           # vermin 专门拦 list[str] / dict | dict / str.removeprefix 这类 3.9+ 用法
-          vermin --violations --no-tips -t=3.8- app tools main.py
+          python -m vermin --violations --no-tips -t=3.8- app tools main.py
           if ($LASTEXITCODE -ne 0) { throw "检测到 3.9+ 语法，Python 3.8 上会运行失败" }
 
       - name: 源码级自检
