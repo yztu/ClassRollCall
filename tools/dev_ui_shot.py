@@ -80,34 +80,44 @@ def main():
     window.roll.set_results(four)
     shot(window, "03_multi4.png")
 
-    # 4. 空池提示（把所有人都设为已抽）
+    # 4. 人数不满的提示（连抽 8 人，池里只剩 3 人）
+    for student in window.room.students[:-3]:
+        window.progress.mark_drawn(student.sid)
+    window.room.settings["replace"] = False
+    window.replace_box.setChecked(False)
+    window.multi_box.setCurrentIndex(window.multi_box.findData(8))
+    partial = window.engine.draw(window.room, window.progress)
+    window.roll.set_results(partial.picked)
+    window.roll.set_note(partial.message)
+    window._refresh_status()
+    shot(window, "04_partial.png")
+
+    # 5. 空池提示（把所有人都设为已抽）
     # 注意：必须改 window.room / window.progress，因为 MainWindow 初始化时
     # 会自己 load_class 一份新对象，和上面 prepare_store 返回的不是同一个实例。
     for student in window.room.students:
         window.progress.mark_drawn(student.sid)
-    window.room.settings["replace"] = False
-    window.replace_box.setChecked(False)
     window.roll.clear()
     window._refresh_status()
-    shot(window, "04_pool_empty.png")
+    shot(window, "05_pool_empty.png")
 
-    # 5. 全新空数据目录（老师的"第一次打开"）
+    # 6. 全新空数据目录（老师的"第一次打开"）
     empty_dir = os.path.join(ROOT, "ClassData", "_ui_shot_empty")
     fresh = MainWindow(theme.MODE_PERFORMANCE, data_dir=empty_dir)
     fresh.resize(1000, 640)
     fresh.show()
-    shot(fresh, "05_empty.png")
+    shot(fresh, "06_empty.png")
     fresh.close()
 
-    # 6. 后台面板（名单 / 抽选规则 / 统计）
+    # 7. 后台面板（名单 / 抽选规则 / 统计）
     panel = AdminPanel(window.room, window.progress, window.store)
     panel.resize(760, 600)
     panel.show()
-    shot(panel, "06_admin_roster.png")
+    shot(panel, "07_admin_roster.png")
     panel.tabs.setCurrentIndex(1)
-    shot(panel, "07_admin_rules.png")
+    shot(panel, "08_admin_rules.png")
     panel.tabs.setCurrentIndex(2)
-    shot(panel, "08_admin_stats.png")
+    shot(panel, "09_admin_stats.png")
     panel.close()
 
     window.close()

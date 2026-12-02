@@ -340,6 +340,13 @@ class MainWindow(QMainWindow):
         self.roll.start_roll(candidates, result.picked)
         if self.secondary:
             self.secondary.start_roll(candidates, result.picked)
+        # 人数不满时给一句明确提示：老师点了"连抽 5 人"只出来 3 人，
+        # 不说明白会以为程序出错。提示放状态栏，不打断课堂。
+        if result.reason == "partial" and result.message:
+            self.statusBar().showMessage(result.message, 8000)
+            self.roll.set_note(result.message)
+        else:
+            self.roll.set_note("")
 
     def _on_roll_finished(self, results):
         self._rolling = False

@@ -33,6 +33,7 @@ class RollView(QWidget):
         self._ticker = []
         self._display = ""
         self._hint = IDLE_HINT
+        self._note = ""
         self._running = False
         self._frame = 0
         self._frames = 0
@@ -55,6 +56,11 @@ class RollView(QWidget):
         self._hint = text or IDLE_HINT
         if not self._running and not self._results:
             self.update()
+
+    def set_note(self, text):
+        """卡片底部的小字提示（例如"人数不满"），空字符串表示不显示。"""
+        self._note = text or ""
+        self.update()
 
     def is_rolling(self):
         return self._running
@@ -140,9 +146,9 @@ class RollView(QWidget):
 
         rect = QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -1.0)
         path = theme.cut_path(rect, 18, ("tl", "br"))
+        # 只填充不描边：1px 描边在 125%/150% 缩放和 45° 切角上会被抗锯齿糊成
+        # 一条发暗的斜线，看起来像"黑边"。卡片与背景本身就是两种浅色，够区分了。
         painter.fillPath(path, theme.color("card"))
-        painter.setPen(QPen(theme.color("line"), 1))
-        painter.drawPath(path)
 
         inner = rect.adjusted(24, 20, -24, -20)
         if self._running and self._display:
@@ -151,6 +157,11 @@ class RollView(QWidget):
             self._draw_results(painter, inner)
         else:
             self._draw_idle(painter, inner)
+
+        if self._note:
+            painter.setPen(theme.color("warn"))
+            note_rect = QRectF(rect.left() + 24, rect.bottom() - 30, rect.width() - 48, 22)
+            self._draw_centered(painter, note_rect, self._note, max_size=13, bold=False)
 
     def _draw_idle(self, painter, rect):
         painter.setPen(theme.color("faint"))

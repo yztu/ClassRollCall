@@ -181,20 +181,8 @@ def build_qss(mode=MODE_PERFORMANCE):
         spacing: 6px;
         background: transparent;
     }
-    QCheckBox::indicator {
-        width: 14px;
-        height: 14px;
-        border: 1px solid %(line)s;
-        border-radius: 3px;
-        background: %(card)s;
-    }
-    QCheckBox::indicator:hover {
-        border-color: %(accent)s;
-    }
-    QCheckBox::indicator:checked {
-        background: %(accent)s;
-        border-color: %(accent)s;
-    }
+    /* 勾选框交给 Fusion 风格自己画（带对号）。之前用 QSS 画成实心蓝方块，
+       没有对号，老师看不出到底勾没勾上。 */
     QTableWidget, QTableView {
         background: %(card)s;
         alternate-background-color: %(bg)s;
@@ -261,6 +249,9 @@ def build_qss(mode=MODE_PERFORMANCE):
 
 def apply_theme(app, mode=MODE_PERFORMANCE):
     """给 QApplication 套主题。高 DPI 已在 main.py 里处理，这里只负责观感。"""
+    # Fusion 是 Qt 自带的扁平风格，各 Windows 版本表现一致（Win7 也一样），
+    # 而且勾选框自带对号，比自己用 QSS 画更靠谱。
+    app.setStyle("Fusion")
     app.setStyleSheet(build_qss(mode))
     app.setFont(base_font(10))
 
