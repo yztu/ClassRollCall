@@ -4,11 +4,11 @@ name: build-win32
 # 本地只有高版本 Python，因此 3.9+ 语法必须在这里被拦住。
 
 on:
+  # 只留打 tag 与手动触发：日常提交不再自动烧 Actions 额度。
+  # 本地已有真实 3.8.10 32 位工具链（tools/dev_fetch_py38.py）可随时验证，
+  # 需要出包时在 Actions 页面点「Run workflow」即可。
   push:
-    branches: [main]
     tags: ["v*"]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -97,6 +97,10 @@ jobs:
 
       - name: 3.8 兼容性门禁
         shell: pwsh
+        env:
+          # runner 上 Python 3.8 的 stdout 默认是 cp1252，脚本里的中文提示会
+          # 抛 UnicodeEncodeError。脚本内部也会 reconfigure 兜底，这里再设一层。
+          PYTHONIOENCODING: utf-8
         run: |
           # 真的用 3.8.10 解释器编译一遍：3.8 读不懂的语法（match 之类）当场红
           python -m compileall -q app tools main.py

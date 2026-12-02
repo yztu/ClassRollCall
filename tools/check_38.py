@@ -34,6 +34,19 @@ NEW_MODULES = {"zoneinfo", "graphlib"}
 REMOVED_STR_METHODS = {"removeprefix", "removesuffix"}
 
 
+def _ensure_utf8_output():
+    """GitHub 的 Windows runner 上，Python 3.8 的 stdout 是 cp1252。
+
+    直接 print 中文会抛 UnicodeEncodeError（连错误信息本身都打不出来），
+    所以先把输出流改成 utf-8；改不了就退回英文，宁可难看也不能崩。
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001 —— 老环境没有 reconfigure 时忽略
+            pass
+
+
 def _iter_python_files(targets):
     for target in targets:
         path = target if os.path.isabs(target) else os.path.join(ROOT, target)
@@ -130,6 +143,7 @@ class _Visitor(ast.NodeVisitor):
 
 
 def main(argv):
+    _ensure_utf8_output()
     targets = argv[1:] or DEFAULT_TARGETS
     problems = []
     checked = 0
