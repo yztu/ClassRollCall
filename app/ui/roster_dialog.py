@@ -14,7 +14,6 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -30,6 +29,7 @@ from app.models import (
     WEIGHT_MIN,
     Student,
 )
+from app.ui import dialogs
 from app.ui.widgets import CellCheck
 
 COLUMNS = ("姓名", "分组", "权重", "今日请假", "免抽")
@@ -139,16 +139,15 @@ class RosterWidget(QWidget):
     def remove_selected(self):
         rows = sorted({index.row() for index in self.table.selectedIndexes()}, reverse=True)
         if not rows:
-            QMessageBox.information(self, "删除学生", "先在表格里选中要删除的行。")
+            dialogs.inform(self, "删除学生", "先在表格里选中要删除的行。")
             return
-        answer = QMessageBox.question(
+        if not dialogs.ask(
             self,
             "删除学生",
             "确定删除选中的 %d 名学生吗？\n（只会从本班名单里移除，不影响其它班级）" % len(rows),
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if answer != QMessageBox.Yes:
+            yes_text="删除",
+            danger=True,
+        ):
             return
         for row in rows:
             self.table.removeRow(row)

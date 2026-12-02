@@ -31,7 +31,7 @@ from app import config, crypto, importer, paths, version
 from app.engine import Engine
 from app.models import GROUP_LABELS, MODE_RANDOM, MODE_WEIGHTED, Student, new_id
 from app.store import Store, StoreError
-from app.ui import theme
+from app.ui import dialogs, theme
 from app.ui.roll_view import RollView
 from app.ui.admin_panel import AdminPanel
 from app.ui.secondary_window import SecondaryWindow
@@ -170,6 +170,7 @@ class MainWindow(QMainWindow):
         self.mode_box = QComboBox()
         self.mode_box.addItem("随机（人人平等）", MODE_RANDOM)
         self.mode_box.addItem("加权（轮盘赌）", MODE_WEIGHTED)
+        self.mode_box.setObjectName("Flat")
         self.mode_box.setFocusPolicy(Qt.NoFocus)
         self.mode_box.currentIndexChanged.connect(self._on_control_changed)
         layout.addWidget(self.mode_box)
@@ -185,6 +186,7 @@ class MainWindow(QMainWindow):
         self.multi_box = QComboBox()
         for count in range(1, MULTI_MAX + 1):
             self.multi_box.addItem("%d 人" % count, count)
+        self.multi_box.setObjectName("Flat")
         self.multi_box.setFixedWidth(72)
         self.multi_box.setFocusPolicy(Qt.NoFocus)
         self.multi_box.currentIndexChanged.connect(self._on_control_changed)
@@ -273,7 +275,7 @@ class MainWindow(QMainWindow):
             self.room = self.store.load_class(cid)
             self.progress = self.store.load_progress(cid)
         except StoreError as exc:
-            QMessageBox.warning(self, "读取失败", str(exc))
+            dialogs.warn(self, "读取失败", str(exc))
             return
         self._sync_controls()
         self.roll.clear()
@@ -285,7 +287,7 @@ class MainWindow(QMainWindow):
         try:
             self.store.save_class(self.room)
         except StoreError as exc:
-            QMessageBox.warning(self, "保存失败", str(exc))
+            dialogs.warn(self, "保存失败", str(exc))
 
     def _save_progress(self):
         if not self.progress:
@@ -293,7 +295,7 @@ class MainWindow(QMainWindow):
         try:
             self.store.save_progress(self.progress)
         except StoreError as exc:
-            QMessageBox.warning(self, "进度保存失败", str(exc))
+            dialogs.warn(self, "进度保存失败", str(exc))
 
     # ------------------------------------------------------------------ 状态
     def _sync_controls(self):
@@ -386,14 +388,13 @@ class MainWindow(QMainWindow):
     def _reset_round(self):
         if not self.progress or not self.progress.drawn:
             return
-        answer = QMessageBox.question(
+        if not dialogs.ask(
             self,
             "重置本轮",
             "把今天已经抽过的记录清空？名单和其它设置不受影响。",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if answer != QMessageBox.Yes:
+            yes_text="清空本轮",
+            danger=True,
+        ):
             return
         self.progress.reset_drawn()
         self._save_progress()
@@ -429,7 +430,7 @@ class MainWindow(QMainWindow):
         try:
             room = self.store.create_class(name.strip())
         except StoreError as exc:
-            QMessageBox.warning(self, "新建失败", str(exc))
+            dialogs.warn(self, "新建失败", str(exc))
             return
         self._refresh_classes(select_cid=room.cid)
 
@@ -445,20 +446,20 @@ class MainWindow(QMainWindow):
         try:
             result = importer.import_file(path)
         except importer.ImportError_ as exc:
-            QMessageBox.warning(self, "导入失败", str(exc))
+            dialogs.warn(self, "导入失败", str(exc))
             return
         self._apply_import(result)
 
     def _import_clipboard(self):
         text = QApplication.clipboard().text()
         if not text.strip():
-            QMessageBox.information(self, "剪贴板是空的", "先复制一份名单（每行一个名字也可以）。")
+            dialogs.inform(self, "剪贴板是空的", "先复制一份名单（每行一个名字也可以）。")
             return
         self._apply_import(importer.import_text(text))
 
     def _apply_import(self, result):
         if not result.names:
-            QMessageBox.information(
+            dialogs.inform(
                 self,
                 "没认出名字",
                 "这份内容里没有识别到姓名。\n\n%s" % result.summary(),
@@ -475,7 +476,7 @@ class MainWindow(QMainWindow):
             try:
                 room = self.store.create_class(room_name.strip(), students)
             except StoreError as exc:
-                QMessageBox.warning(self, "新建失败", str(exc))
+                dialogs.warn(self, "新建失败", str(exc))
                 return
             self._refresh_classes(select_cid=room.cid)
             return
@@ -483,17 +484,15 @@ class MainWindow(QMainWindow):
         existing = set(crypto.normalize_key(student.name) for student in self.room.students)
         added = [name for name in result.names if crypto.normalize_key(name) not in existing]
         if not added:
-            QMessageBox.information(self, "没有新名字", "识别到的 %d 人都已经在名单里了。" % len(result.names))
+            dialogs.inform(self, "没有新名字", "识别到的 %d 人都已经在名单里了。" % len(result.names))
             return
 
-        answer = QMessageBox.question(
+        if not dialogs.ask(
             self,
             "确认导入",
             "%s\n\n将新增 %d 人到「%s」，重复的会自动跳过。" % (result.summary(), len(added), self.room.name),
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.Yes,
-        )
-        if answer != QMessageBox.Yes:
+            yes_text="导入",
+        ):
             return
 
         for name in added:
@@ -501,7 +500,7 @@ class MainWindow(QMainWindow):
         self.room.touch()
         self._save_class()
         self._refresh_status()
-        QMessageBox.information(self, "导入完成", "新增 %d 人，现在共 %d 人。" % (len(added), len(self.room.students)))
+        dialogs.inform(self, "导入完成", "新增 %d 人，现在共 %d 人。" % (len(added), len(self.room.students)))
 
     def _open_roster(self):
         if not self.room or not self.progress:
@@ -560,7 +559,7 @@ class MainWindow(QMainWindow):
         try:
             os.startfile(path)  # noqa: S606 —— Windows 专属，用系统默认程序打开目录
         except Exception as exc:
-            QMessageBox.information(self, "打开失败", "%s\n%s" % (path, exc))
+            dialogs.inform(self, "打开失败", "%s\n%s" % (path, exc))
 
     def _about(self):
         QMessageBox.about(

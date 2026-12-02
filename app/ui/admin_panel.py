@@ -28,7 +28,8 @@ from PyQt5.QtWidgets import (
 )
 
 from app import exporter
-from app.models import GROUP_LABELS, GROUP_ORDER
+from app.models import GROUP_LABELS, GROUP_ORDER, MODE_WEIGHTED
+from app.ui import dialogs
 from app.ui.roster_dialog import RosterWidget
 
 COOLDOWN_CHOICES = (0, 2, 5, 10, 15, 20, 30, 45, 60)
@@ -85,6 +86,11 @@ class AdminPanel(QDialog):
         tip.setWordWrap(True)
         tip.setObjectName("Muted")
         layout.addWidget(tip)
+
+        self.mode_hint = QLabel("")
+        self.mode_hint.setObjectName("Muted")
+        self.mode_hint.setWordWrap(True)
+        layout.addWidget(self.mode_hint)
 
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignRight)
@@ -175,7 +181,6 @@ class AdminPanel(QDialog):
                 box.setValue(float(weights.get(key, 1.0)))
             except (TypeError, ValueError):
                 box.setValue(1.0)
-                box.setValue(1.0)
         minutes = int(settings.get("cooldown_minutes") or 0)
         index = self.cooldown_box.findData(minutes)
         if index < 0:
@@ -187,6 +192,19 @@ class AdminPanel(QDialog):
         policy = settings.get("exit_policy", "save")
         index = self.exit_box.findData(policy)
         self.exit_box.setCurrentIndex(index if index >= 0 else 0)
+        self._refresh_mode_hint()
+
+    def _refresh_mode_hint(self):
+        mode = (self.room.settings or {}).get("mode")
+        if mode == MODE_WEIGHTED:
+            self.mode_hint.setText(
+                "当前是「加权」模式：下面的分层系数和每个人的权重都会生效。"
+            )
+        else:
+            self.mode_hint.setText(
+                "当前是「随机」模式：下面的分层系数与个人权重都不生效。"
+                "想按权重抽，保存时切到加权模式即可（会询问你）。"
+            )
 
     def _fill_stats(self):
         rows = []
@@ -224,7 +242,7 @@ class AdminPanel(QDialog):
         try:
             count = exporter.export_csv(path, self.room, self.store.iter_progress(self.room.cid))
         except Exception as exc:  # 磁盘满 / 只读 U 盘 / 文件被 Excel 占用
-            QMessageBox.warning(self, "导出失败", "写文件时出错：\n%s" % exc)
+            dialogs.warn(self, "导出失败", "写文件时出错：\n%s" % exc)
             return
         self.stats_hint.setText("已导出 %d 行到 %s" % (count, path))
 
@@ -232,9 +250,20 @@ class AdminPanel(QDialog):
     def _accept(self):
         self.roster.apply()
         settings = self.room.settings
-        settings["group_weights"] = dict(
-            (key, float(box.value())) for key, box in self.group_boxes.items()
-        )
+        weights = dict((key, float(box.value())) for key, box in self.group_boxes.items())
+        tuned = any(abs(value - 1.0) > 0.001 for value in weights.values())
+        if tuned and settings.get("mode") != MODE_WEIGHTED:
+            switch = dialogs.ask(
+                self,
+                "这些系数暂时不会生效",
+                "你调过分层系数或权重，但当前是「随机」模式——随机模式下人人概率相同，"
+                "系数不起作用。\n\n要现在切换到「加权」模式吗？",
+                yes_text="切到加权",
+                no_text="保持随机",
+            )
+            if switch:
+                settings["mode"] = MODE_WEIGHTED
+        settings["group_weights"] = weights
         settings["cooldown_minutes"] = int(self.cooldown_box.currentData() or 0)
         settings["ghost_skip"] = bool(self.ghost_box.isChecked())
         settings["exit_policy"] = self.exit_box.currentData() or "save"
