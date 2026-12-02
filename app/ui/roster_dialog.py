@@ -25,6 +25,7 @@ from app import crypto
 from app.models import (
     GROUP_LABELS,
     GROUP_ORDER,
+    MODE_WEIGHTED,
     WEIGHT_MAX,
     WEIGHT_MIN,
     Student,
@@ -32,7 +33,9 @@ from app.models import (
 from app.ui import dialogs
 from app.ui.widgets import CellCheck
 
-COLUMNS = ("姓名", "分组", "权重", "今日请假", "免抽")
+COLUMNS = ("姓名", "分组", "权重", "有效权重", "今日请假", "免抽")
+CHECK_ABSENT = 4
+CHECK_EXCLUDED = 5
 
 
 class RosterWidget(QWidget):
@@ -42,6 +45,7 @@ class RosterWidget(QWidget):
         super(RosterWidget, self).__init__(parent)
         self.room = room
         self.progress = progress
+        self._group_weights = dict((room.settings or {}).get("group_weights") or {})
         self._build()
         self._fill()
 
@@ -59,8 +63,10 @@ class RosterWidget(QWidget):
         self.table.setHorizontalHeaderLabels(list(COLUMNS))
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        # 姓名可以直接双击改；其它三列是控件
-        self.table.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
+        # 姓名可以直接双击改；其它列是控件或只读
+        self.table.setEditTriggers(
+            QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed
+        )
         self.table.setAlternatingRowColors(True)
         self.table.setShowGrid(False)
         self.table.verticalHeader().setDefaultSectionSize(32)
@@ -71,9 +77,10 @@ class RosterWidget(QWidget):
             header.setSectionResizeMode(column, QHeaderView.Fixed)
         # 固定列宽：ResizeToContents 会被竖向滚动条挤掉最后一列的标题
         self.table.setColumnWidth(1, 92)
-        self.table.setColumnWidth(2, 84)
-        self.table.setColumnWidth(3, 84)
-        self.table.setColumnWidth(4, 76)
+        self.table.setColumnWidth(2, 100)
+        self.table.setColumnWidth(3, 96)
+        self.table.setColumnWidth(CHECK_ABSENT, 84)
+        self.table.setColumnWidth(CHECK_EXCLUDED, 72)
         layout.addWidget(self.table, 1)
 
         tools = QHBoxLayout()
@@ -123,8 +130,56 @@ class RosterWidget(QWidget):
         weight_box.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.table.setCellWidget(row, 2, weight_box)
 
-        self.table.setCellWidget(row, 3, CellCheck(bool(absent)))
-        self.table.setCellWidget(row, 4, CellCheck(bool(excluded)))
+        effective_item = QTableWidgetItem("")
+        effective_item.setFlags(effective_item.flags() & ~Qt.ItemIsEditable)
+        effective_item.setTextAlignment(Qt.AlignCenter)
+        self.table.setItem(row, 3, effective_item)
+
+        self.table.setCellWidget(row, CHECK_ABSENT, CellCheck(bool(absent)))
+        self.table.setCellWidget(row, CHECK_EXCLUDED, CellCheck(bool(excluded)))
+
+        group_box.currentIndexChanged.connect(
+            lambda _index, r=row: self._update_effective(r)
+        )
+        weight_box.valueChanged.connect(lambda _value, r=row: self._update_effective(r))
+        self._update_effective(row)
+
+    # ------------------------------------------------------------------ 有效权重
+    def set_group_weights(self, weights):
+        """规则页改了分层系数时，名单里的"有效权重"要跟着变。"""
+        self._group_weights = dict(weights or {})
+        for row in range(self.table.rowCount()):
+            self._update_effective(row)
+
+    def _row_group(self, row):
+        group_box = self.table.cellWidget(row, 1)
+        if group_box is None:
+            return ""
+        return group_box.itemData(group_box.currentIndex()) or ""
+
+    def _row_weight(self, row):
+        weight_box = self.table.cellWidget(row, 2)
+        if weight_box is None:
+            return 1.0
+        return float(weight_box.value())
+
+    def _update_effective(self, row):
+        item = self.table.item(row, 3)
+        if item is None:
+            return
+        group = self._row_group(row)
+        try:
+            factor = float(self._group_weights.get(group, 1.0))
+        except (TypeError, ValueError):
+            factor = 1.0
+        value = self._row_weight(row) * factor
+        value = max(WEIGHT_MIN, min(WEIGHT_MAX, value))
+        item.setText("%.2f" % value)
+        mode = (self.room.settings or {}).get("mode")
+        if mode == MODE_WEIGHTED:
+            item.setToolTip("个人权重 %.1f × %s系数 %.1f" % (self._row_weight(row), GROUP_LABELS.get(group, group), factor))
+        else:
+            item.setToolTip("当前是随机模式，这个值不会参与抽选")
 
     # ------------------------------------------------------------------ 行为
     def add_student(self):
@@ -151,24 +206,49 @@ class RosterWidget(QWidget):
             return
         for row in rows:
             self.table.removeRow(row)
+        self._reindex()
+
+    def _reindex(self):
+        """删行之后行号变了，重新接一遍信号，避免改 A 行更新到 B 行。"""
+        for row in range(self.table.rowCount()):
+            group_box = self.table.cellWidget(row, 1)
+            weight_box = self.table.cellWidget(row, 2)
+            if group_box is not None:
+                try:
+                    group_box.currentIndexChanged.disconnect()
+                except TypeError:
+                    pass
+                group_box.currentIndexChanged.connect(
+                    lambda _index, r=row: self._update_effective(r)
+                )
+            if weight_box is not None:
+                try:
+                    weight_box.valueChanged.disconnect()
+                except TypeError:
+                    pass
+                weight_box.valueChanged.connect(
+                    lambda _value, r=row: self._update_effective(r)
+                )
+            self._update_effective(row)
+        self.refresh_summary()
 
     def refresh_summary(self):
         total = self.table.rowCount()
         absent = 0
         excluded = 0
         for row in range(total):
-            if _checked(self.table.cellWidget(row, 3)):
+            if _checked(self.table.cellWidget(row, CHECK_ABSENT)):
                 absent += 1
-            if _checked(self.table.cellWidget(row, 4)):
+            if _checked(self.table.cellWidget(row, CHECK_EXCLUDED)):
                 excluded += 1
         self.summary.setText(
-            "共 %d 人 · 请假 %d · 免抽 %d。双击姓名可以改名；权重越大越容易被抽到，"
-            "分组系数在加权模式里生效。" % (total, absent, excluded)
+            "共 %d 人 · 请假 %d · 免抽 %d。双击姓名可以改名；"
+            "「有效权重」= 个人权重 × 所属分组系数。" % (total, absent, excluded)
         )
 
     def clear_today_absent(self):
         for row in range(self.table.rowCount()):
-            _set_checked(self.table.cellWidget(row, 3), False)
+            _set_checked(self.table.cellWidget(row, CHECK_ABSENT), False)
         self.refresh_summary()
 
     def apply(self):
@@ -190,16 +270,12 @@ class RosterWidget(QWidget):
                 item.setText(name)
             student = base or Student(name=name)
             student.name = name
-            group_box = self.table.cellWidget(row, 1)
-            if group_box is not None:
-                student.group = group_box.itemData(group_box.currentIndex()) or student.group
-            weight_box = self.table.cellWidget(row, 2)
-            if weight_box is not None:
-                student.weight = float(weight_box.value())
+            student.group = self._row_group(row) or student.group
+            student.weight = self._row_weight(row)
             students.append(student)
-            if _checked(self.table.cellWidget(row, 3)):
+            if _checked(self.table.cellWidget(row, CHECK_ABSENT)):
                 absent.append(student.sid)
-            if _checked(self.table.cellWidget(row, 4)):
+            if _checked(self.table.cellWidget(row, CHECK_EXCLUDED)):
                 excluded.append(student.sid)
 
         self.room.students = students
@@ -221,7 +297,7 @@ class RosterDialog(QDialog):
         self.room = room
         self.progress = progress
         self.setWindowTitle("名单与设置 —— %s" % room.name)
-        self.resize(680, 560)
+        self.resize(720, 560)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 14)

@@ -207,32 +207,6 @@ def build_qss(mode=MODE_PERFORMANCE):
     QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QLineEdit:hover {
         border-color: %(accent)s;
     }
-    /* 控制条上的"模式/连抽"是纯选择项，不该长得像输入框：
-       去掉底色和边框，只在悬停时给一点反馈 */
-    QComboBox#Flat {
-        background: transparent;
-        border: none;
-        padding: 4px 4px 4px 6px;
-        color: %(ink)s;
-    }
-    QComboBox#Flat:hover {
-        color: %(accent)s;
-    }
-    QComboBox#Flat QAbstractItemView {
-        background: %(card)s;
-        border: 1px solid %(line)s;
-        selection-background-color: %(accent_soft)s;
-        selection-color: %(ink)s;
-        outline: none;
-    }
-    /* 数字框一律去掉上下按钮（QAbstractSpinBox.NoButtons）：
-       扁平主题里那两个小方块很难看，老师用键盘或滚轮改值更顺手 */
-    QSpinBox::up-button, QSpinBox::down-button,
-    QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
-        width: 0px;
-        height: 0px;
-        border: none;
-    }
     QCheckBox {
         spacing: 6px;
         background: transparent;

@@ -170,7 +170,6 @@ class MainWindow(QMainWindow):
         self.mode_box = QComboBox()
         self.mode_box.addItem("随机（人人平等）", MODE_RANDOM)
         self.mode_box.addItem("加权（轮盘赌）", MODE_WEIGHTED)
-        self.mode_box.setObjectName("Flat")
         self.mode_box.setFocusPolicy(Qt.NoFocus)
         self.mode_box.currentIndexChanged.connect(self._on_control_changed)
         layout.addWidget(self.mode_box)
@@ -186,7 +185,6 @@ class MainWindow(QMainWindow):
         self.multi_box = QComboBox()
         for count in range(1, MULTI_MAX + 1):
             self.multi_box.addItem("%d 人" % count, count)
-        self.multi_box.setObjectName("Flat")
         self.multi_box.setFixedWidth(72)
         self.multi_box.setFocusPolicy(Qt.NoFocus)
         self.multi_box.currentIndexChanged.connect(self._on_control_changed)

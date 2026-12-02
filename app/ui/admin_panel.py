@@ -103,6 +103,7 @@ class AdminPanel(QDialog):
             box.setValue(1.0)
             box.setButtonSymbols(QAbstractSpinBox.NoButtons)
             box.setFixedWidth(90)
+            box.valueChanged.connect(self._sync_roster_weights)
             self.group_boxes[key] = box
             form.addRow(GROUP_LABELS[key], box)
 
@@ -192,7 +193,24 @@ class AdminPanel(QDialog):
         policy = settings.get("exit_policy", "save")
         index = self.exit_box.findData(policy)
         self.exit_box.setCurrentIndex(index if index >= 0 else 0)
+        self._sync_roster_weights()
         self._refresh_mode_hint()
+
+    def _sync_roster_weights(self, *_args):
+        """规则页改系数时，名单页的"有效权重"要立刻跟着变。"""
+        roster = getattr(self, "roster", None)
+        if roster is None:
+            return
+        roster.set_group_weights(self._current_weights())
+
+    def _current_weights(self):
+        result = {}
+        for key, box in self.group_boxes.items():
+            try:
+                result[key] = float(box.value())
+            except (TypeError, ValueError):
+                result[key] = 1.0
+        return result
 
     def _refresh_mode_hint(self):
         mode = (self.room.settings or {}).get("mode")
