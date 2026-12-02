@@ -1,8 +1,8 @@
 # 运行时依赖：与 Python 3.8.10（32 位）严格对齐
-# PyQt5 5.15.11 提供了 cp38-abi3-win32 轮子（已实测可被 pip 解析）
+# 下列版本全部在「Python 3.8.10 32 位 + Windows」上实测可解包、可 import、可打包，
+# 见 tools/dev_fetch_py38.py（本机无管理员权限时用它把 wheel 解进绿色 Python）
 PyQt5==5.15.11
 PyQt5-Qt5==5.15.2
-
-# PyQt5-sip 故意不锁死：3.8 环境下 pip 只会挑到存在 cp38 轮子的版本；
-# 若首次 CI 解析异常，按构建日志把实际版本号写死到这里
+PyQt5-sip==12.15.0
 openpyxl==3.1.5
+et-xmlfile==2.0.0
