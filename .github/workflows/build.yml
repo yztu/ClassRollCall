@@ -4,11 +4,13 @@ name: build-win32
 # 本地只有高版本 Python，因此 3.9+ 语法必须在这里被拦住。
 
 on:
-  # 只留打 tag 与手动触发：日常提交不再自动烧 Actions 额度。
-  # 本地已有真实 3.8.10 32 位工具链（tools/dev_fetch_py38.py）可随时验证，
-  # 需要出包时在 Actions 页面点「Run workflow」即可。
+  # 公开仓库的 Actions 额度是免费的，不占个人 API 额度，所以保持自动：
+  # 推 main、打 tag、提 PR 都会跑一次（约 1 分钟）。
   push:
+    branches: [main]
     tags: ["v*"]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
