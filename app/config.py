@@ -25,7 +25,6 @@ SETTINGS_NAME = "config.json"
 
 THEME_AUTO = "auto"
 THEME_PERFORMANCE = "performance"
-THEME_QUALITY = "quality"
 
 EXIT_SAVE = "save"
 EXIT_CLEAR = "clear"
@@ -192,7 +191,7 @@ def save_settings(data_dir, settings):
 
 
 def _normalize(settings):
-    if settings.get("theme_mode") not in (THEME_AUTO, THEME_PERFORMANCE, THEME_QUALITY):
+    if settings.get("theme_mode") not in (THEME_AUTO, THEME_PERFORMANCE):
         settings["theme_mode"] = THEME_AUTO
     if settings.get("exit_policy") not in (EXIT_SAVE, EXIT_CLEAR, EXIT_ASK):
         settings["exit_policy"] = EXIT_ASK
@@ -211,7 +210,6 @@ __all__ = [
     "SETTINGS_NAME",
     "THEME_AUTO",
     "THEME_PERFORMANCE",
-    "THEME_QUALITY",
     "EXIT_SAVE",
     "EXIT_CLEAR",
     "EXIT_ASK",

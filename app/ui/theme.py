@@ -13,7 +13,6 @@ from PyQt5.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PyQt5.QtWidgets import QProxyStyle, QStyle
 
 MODE_PERFORMANCE = "performance"
-MODE_QUALITY = "quality"
 
 FPS_MIN = 30
 FPS_MAX = 50
@@ -127,12 +126,9 @@ def cut_path(rect, size=16, corners=("tl", "br")):
     return path
 
 
-def build_qss(mode=MODE_PERFORMANCE):
+def build_qss():
     """整体样式表。性能模式尽量只用边框和底色，不做阴影。"""
-    if corner_style() == CORNER_ROUND:
-        radius = ROUND_RADIUS
-    else:
-        radius = 6 if mode == MODE_QUALITY else 0
+    radius = ROUND_RADIUS if corner_style() == CORNER_ROUND else 0
     c = COLORS
     return """
     QWidget {
@@ -382,17 +378,16 @@ class FlatStyle(QProxyStyle):
         super(FlatStyle, self).drawPrimitive(element, option, painter, widget)
 
 
-def apply_theme(app, mode=MODE_PERFORMANCE):
+def apply_theme(app):
     """给 QApplication 套主题。高 DPI 已在 main.py 里处理，这里只负责观感。"""
     # Fusion 各 Windows 版本表现一致（Win7 也一样），再叠一层只改勾选框的代理风格。
     app.setStyle(FlatStyle())
-    app.setStyleSheet(build_qss(mode))
+    app.setStyleSheet(build_qss())
     app.setFont(base_font(10))
 
 
 __all__ = [
     "MODE_PERFORMANCE",
-    "MODE_QUALITY",
     "FPS_MIN",
     "FPS_MAX",
     "FPS_DEFAULT",

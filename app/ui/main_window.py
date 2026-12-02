@@ -41,9 +41,8 @@ MULTI_MAX = 12
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, mode=theme.MODE_PERFORMANCE, data_dir=None):
+    def __init__(self, data_dir=None):
         super(MainWindow, self).__init__()
-        self.mode = mode
         # data_dir 只给自动化测试/截图用；正常启动永远走 config.resolve_data_dir()
         self._forced_data_dir = data_dir
         self.data_dir = data_dir or paths.default_data_dir()
@@ -85,7 +84,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.notice_label)
         self._notice_token = 0
 
-        self.roll = RollView(self, self.mode)
+        self.roll = RollView(self)
         self.roll.finished.connect(self._on_roll_finished)
         layout.addWidget(self.roll, 1)
 
@@ -532,7 +531,7 @@ class MainWindow(QMainWindow):
     def _toggle_secondary(self, checked):
         if checked:
             if self.secondary is None:
-                self.secondary = SecondaryWindow(self.mode, self)
+                self.secondary = SecondaryWindow(self)
                 self.secondary.closed.connect(self._on_secondary_closed)
             self.secondary.open_on_second_screen()
             if self.roll.results():

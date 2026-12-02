@@ -15,7 +15,7 @@ from app.ui.roll_view import RollView
 class SecondaryWindow(QWidget):
     closed = pyqtSignal()
 
-    def __init__(self, mode=theme.MODE_PERFORMANCE, parent=None):
+    def __init__(self, parent=None):
         super(SecondaryWindow, self).__init__(parent, Qt.Window | Qt.FramelessWindowHint)
         self.setWindowTitle("点名副屏")
         self.setStyleSheet("background: %s;" % theme.COLORS["ink"])
@@ -24,7 +24,7 @@ class SecondaryWindow(QWidget):
         layout.setContentsMargins(28, 24, 28, 20)
         layout.setSpacing(10)
 
-        self.roll = RollView(self, mode)
+        self.roll = RollView(self)
         # 副屏用深底 + 高对比，投影仪/老显示器上更清楚
         self.roll.setStyleSheet("background: transparent;")
         layout.addWidget(self.roll, 1)

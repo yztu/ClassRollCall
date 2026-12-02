@@ -26,9 +26,8 @@ class RollView(QWidget):
 
     finished = pyqtSignal(object)
 
-    def __init__(self, parent=None, mode=theme.MODE_PERFORMANCE):
+    def __init__(self, parent=None):
         super(RollView, self).__init__(parent)
-        self._mode = mode
         self._results = []
         self._ticker = []
         self._display = ""
@@ -48,7 +47,6 @@ class RollView(QWidget):
 
     # ------------------------------------------------------------------ 状态
     def set_mode(self, mode):
-        self._mode = mode
         self.update()
 
     def set_hint(self, text):

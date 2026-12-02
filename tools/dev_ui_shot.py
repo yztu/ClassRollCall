@@ -60,9 +60,9 @@ def main():
 
     app = QApplication(sys.argv[:1])
     theme.set_corner_style(CORNER)
-    theme.apply_theme(app, theme.MODE_PERFORMANCE)
+    theme.apply_theme(app)
 
-    window = MainWindow(theme.MODE_PERFORMANCE, data_dir=DATA_DIR)
+    window = MainWindow(data_dir=DATA_DIR)
     window.resize(1000, 640)
     window.show()
     app.processEvents()
@@ -105,7 +105,7 @@ def main():
 
     # 6. 全新空数据目录（老师的"第一次打开"）
     empty_dir = os.path.join(ROOT, "ClassData", "_ui_shot_empty")
-    fresh = MainWindow(theme.MODE_PERFORMANCE, data_dir=empty_dir)
+    fresh = MainWindow(data_dir=empty_dir)
     fresh.resize(1000, 640)
     fresh.show()
     shot(fresh, "06_empty.png")
