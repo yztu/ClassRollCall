@@ -144,6 +144,10 @@ def build_qss(mode=MODE_PERFORMANCE):
     QMainWindow, QDialog {
         background: %(bg)s;
     }
+    /* 文字标签不要底色块：面板是白的，标签默认继承 bg 会在上面留一块灰 */
+    QLabel {
+        background: transparent;
+    }
     QLabel#Title {
         font-size: 17px;
         font-weight: bold;
@@ -275,6 +279,25 @@ def build_qss(mode=MODE_PERFORMANCE):
         border: 1px solid transparent;
         border-radius: %(radius)dpx;
         padding: 5px 8px;
+    }
+    QMenu {
+        background: %(card)s;
+        border: 1px solid %(line)s;
+        padding: 4px;
+    }
+    QMenu::item {
+        padding: 6px 18px 6px 14px;
+        border-radius: 6px;
+        color: %(ink)s;
+    }
+    QMenu::item:selected {
+        background: %(accent_soft)s;
+        color: %(accent)s;
+    }
+    QMenu::separator {
+        height: 1px;
+        background: %(line)s;
+        margin: 4px 8px;
     }
     QToolButton:hover {
         background: %(accent_soft)s;
