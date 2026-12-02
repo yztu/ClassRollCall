@@ -50,8 +50,9 @@
 
 日志不含姓名、权重和分组，可以放心给同事看。搬迁时整个文件夹拷走即可；
 换个班级就换一个文件夹，互不干扰。
+防君子不防小人！
 
-## 技术约束（改代码前必须遵守）
+## 技术约束
 
 - 语法严格向下兼容 **Python 3.8.10**，统一 `typing`，禁用 3.9+ 新语法；
 - GUI 只用 **PyQt5 5.15.11 + PyQt5-Qt5 5.15.2**，禁用 PyQt6 / PySide6 / pandas / wmi / QtWebEngine；
@@ -93,3 +94,6 @@ dist\ClassRollCall\ClassRollCall.exe --selftest --selftest-report report.json
 
 - [使用教程（面向老师）](docs/使用教程.md)
 - [开发计划与验收标准](docs/开发计划.md)
+
+# 许可证
+采用WTFPL协议
