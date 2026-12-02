@@ -101,17 +101,20 @@ jobs:
           python -m compileall -q app tools main.py
           if ($LASTEXITCODE -ne 0) { throw "compileall 失败" }
 
-          # 用 python -m 调 vermin：Scripts 目录不一定在 PATH 上，
-          # 直接写 vermin 会报 "not recognized as a name of a cmdlet"（踩过）
-          python -m vermin --version
-          if ($LASTEXITCODE -ne 0) {
+          # vermin 是"包 + 控制台脚本"，没有 __main__，所以既不能直接敲 vermin，
+          # 也不能 python -m vermin（会报 No module named vermin.__main__）。
+          # 正确姿势：问 sysconfig 要 Scripts 目录，再拼出 vermin.exe 的绝对路径。
+          $scripts = python -c "import sysconfig; print(sysconfig.get_path('scripts'))"
+          $vermin = Join-Path $scripts "vermin.exe"
+          if (-not (Test-Path $vermin)) {
             python -m pip install "vermin>=1.6,<2"
-            python -m vermin --version
-            if ($LASTEXITCODE -ne 0) { throw "vermin 装不上，无法做语法门禁" }
+            $vermin = Join-Path $scripts "vermin.exe"
           }
+          if (-not (Test-Path $vermin)) { throw "找不到 vermin.exe（$vermin）" }
+          & $vermin --version
 
           # vermin 专门拦 list[str] / dict | dict / str.removeprefix 这类 3.9+ 用法
-          python -m vermin --violations --no-tips -t=3.8- app tools main.py
+          & $vermin --violations --no-tips -t=3.8- app tools main.py
           if ($LASTEXITCODE -ne 0) { throw "检测到 3.9+ 语法，Python 3.8 上会运行失败" }
 
       - name: 源码级自检
