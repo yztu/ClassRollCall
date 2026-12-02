@@ -130,6 +130,11 @@ class MainWindow(QMainWindow):
         self.roster_button.clicked.connect(self._open_roster)
         row.addWidget(self.roster_button)
 
+        self.toolbox_button = QPushButton("百宝箱")
+        self.toolbox_button.setToolTip("释放内存、校准系统时间、导出统计")
+        self.toolbox_button.clicked.connect(self._open_toolbox)
+        row.addWidget(self.toolbox_button)
+
         self.secondary_button = QPushButton("副屏")
         self.secondary_button.setCheckable(True)
         self.secondary_button.clicked.connect(self._toggle_secondary)
@@ -529,6 +534,12 @@ class MainWindow(QMainWindow):
         self.room.touch()
         self._save_class()
         self._refresh_status()
+
+    def _open_toolbox(self):
+        from app.ui.toolbox import Toolbox
+
+        dialog = Toolbox(self.room, self.progress, self.data_dir, self)
+        dialog.exec_()
 
     def _toggle_secondary(self, checked):
         if checked:

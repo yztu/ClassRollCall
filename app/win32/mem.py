@@ -99,10 +99,17 @@ def own_memory_mb():
     counters = PROCESS_MEMORY_COUNTERS()
     counters.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
     kernel32 = ctypes.windll.kernel32
+    # 必须显式声明参数类型：GetCurrentProcess() 返回的是伪句柄 (-1)，
+    # 不声明 argtypes 时 ctypes 会按 int 截断，GetProcessMemoryInfo 直接失败返回 0。
+    psapi = ctypes.WinDLL("psapi")
+    psapi.GetProcessMemoryInfo.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(PROCESS_MEMORY_COUNTERS),
+        ctypes.c_ulong,
+    ]
+    psapi.GetProcessMemoryInfo.restype = ctypes.c_int
     handle = kernel32.GetCurrentProcess()
-    ok = ctypes.windll.psapi.GetProcessMemoryInfo(
-        handle, ctypes.byref(counters), counters.cb
-    )
+    ok = psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb)
     if not ok:
         return 0.0
     return round(counters.WorkingSetSize / float(1024 * 1024), 1)
