@@ -4,12 +4,41 @@
 要点：
   * console=False —— GUI 程序不能有黑框；因此自检结果一律走 --selftest-report 文件回传
   * upx=False     —— 加壳会显著提高杀软误报率，明确不启用
-  * 精简靠 excludes，删错会导致启动即崩，改动后必须跑一次 --selftest 验证
+  * 精简靠 excludes + DROP_FILES，删错会导致启动即崩，改动后必须跑一次 --selftest 验证
 """
 import os
 
 APP_NAME = "ClassRollCall"
 ICON_PATH = os.path.join("assets", "app.ico")
+
+# 这些 DLL 只有 QML / OpenGL / 网络 / 软渲染场景才会用到，本程序是纯 QWidget 界面。
+# 它们合计约 40MB，是在 CI 里跑 --selftest 验证过才敢删的；一旦界面起不来要立刻恢复。
+DROP_FILES = (
+    "opengl32sw.dll",       # Qt 的软件 OpenGL 兜底（20MB），QWidget 用不到
+    "d3dcompiler_47.dll",   # 上面那个的依赖
+    "libGLESv2.dll",        # ANGLE（两处）
+    "libEGL.dll",
+    "Qt5Quick.dll",
+    "Qt5Qml.dll",
+    "Qt5QmlModels.dll",
+    "Qt5Network.dll",       # 本程序不联网（NTP 走标准库 socket）
+    "Qt5Svg.dll",
+    "Qt5Pdf.dll",
+    "Qt5VirtualKeyboard.dll",
+    # 注意：libcrypto-3.dll / libssl-3.dll 不能删。
+    # hashlib.pbkdf2_hmac 由 _hashlib 提供，而 _hashlib 依赖 libcrypto，
+    # 删掉后加密层直接失效（自检 crypto/store 两项会失败）。
+)
+
+
+def _keep(entry):
+    """entry = (dest_name, source_path, typecode)；按文件名过滤掉用不到的大件。"""
+    name = str(entry[0]).replace("\\", "/").rsplit("/", 1)[-1]
+    if name in DROP_FILES:
+        print("  [drop] %s" % entry[0])
+        return False
+    return True
+
 
 datas = []
 if os.path.isdir("assets"):
@@ -46,6 +75,9 @@ a = Analysis(
     ],
     noarchive=False,
 )
+
+a.binaries = [item for item in a.binaries if _keep(item)]
+a.datas = [item for item in a.datas if _keep(item)]
 
 pyz = PYZ(a.pure)
 
