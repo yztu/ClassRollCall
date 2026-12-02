@@ -125,6 +125,28 @@ def _run_selftest(report_path):
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
+    def _importer():
+        from app import importer
+
+        result = importer.import_text("姓名\n1. 张三\n张 三\n李四")
+        if result.names != ["张三", "李四"]:
+            raise RuntimeError("清洗结果异常: %s" % result.names)
+        return "清洗/去重正常（%d 人）" % len(result.names)
+
+    def _engine():
+        from app.engine import Engine
+        from app.models import ClassRoom, Progress, Student, default_settings
+
+        room = ClassRoom(cid="selftest", name="自检班", students=[], settings=default_settings())
+        room.students = [Student(name="甲一"), Student(name="乙二"), Student(name="丙三")]
+        result = Engine().draw(room, Progress(cid=room.cid), count=1)
+        if not result.ok or len(result.picked) != 1:
+            raise RuntimeError("抽取失败: %s" % (result.message or result.reason))
+        empty = ClassRoom(cid="empty", name="空班", students=[], settings=default_settings())
+        if Engine().draw(empty, Progress(cid="empty")).reason != "pool_empty":
+            raise RuntimeError("空池未正确识别")
+        return "抽取与空池提示正常"
+
     run("python", _python)
     run("qt", _qt)
     run("exe_dir", _exe_dir)
@@ -132,6 +154,8 @@ def _run_selftest(report_path):
     run("resource_dir", _resources)
     run("crypto", _crypto)
     run("store", _store)
+    run("importer", _importer)
+    run("engine", _engine)
 
     passed = all(item["ok"] for item in checks)
     report = {
