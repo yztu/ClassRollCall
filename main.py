@@ -80,11 +80,58 @@ def _run_selftest(report_path):
     def _resources():
         return paths.resource_dir()
 
+    def _crypto():
+        from app import crypto
+
+        payload = "张三,李四,王五".encode("utf-8")
+        blob = crypto.encrypt(payload)
+        if crypto.decrypt(blob) != payload:
+            raise RuntimeError("加解密结果不一致")
+        tampered = bytearray(blob)
+        tampered[-1] ^= 0x01
+        try:
+            crypto.decrypt(bytes(tampered))
+        except crypto.CryptoError:
+            return "往返一致，篡改可检出（%d 字节）" % len(blob)
+        raise RuntimeError("篡改后仍能解密，认证失效")
+
+    def _store():
+        import shutil
+
+        from app.models import Student
+        from app.store import Store
+
+        # 不用系统临时目录：便携程序可能跑在只读/受限环境里，
+        # 而数据目录本来就是唯一保证可写的位置。
+        root = os.path.join(paths.default_data_dir(), "_selftest_store")
+        shutil.rmtree(root, ignore_errors=True)
+        try:
+            store = Store(root)
+            room = store.create_class("自检班", [Student(name="张三"), Student(name="李四")])
+            if len(store.list_classes()) != 1:
+                raise RuntimeError("班级索引数量不对")
+            loaded = store.load_class(room.cid)
+            if len(loaded.students) != 2:
+                raise RuntimeError("学生数量不一致")
+            progress = store.load_progress(room.cid)
+            progress.mark_drawn(loaded.students[0].sid)
+            store.save_progress(progress)
+            if len(store.load_progress(room.cid).drawn) != 1:
+                raise RuntimeError("进度未持久化")
+            store.delete_class(room.cid)
+            if store.list_classes():
+                raise RuntimeError("删除后索引仍有记录")
+            return "建/存/读/进度/删 均正常"
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
     run("python", _python)
     run("qt", _qt)
     run("exe_dir", _exe_dir)
     run("data_dir_writable", _data_dir)
     run("resource_dir", _resources)
+    run("crypto", _crypto)
+    run("store", _store)
 
     passed = all(item["ok"] for item in checks)
     report = {
