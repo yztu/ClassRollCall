@@ -203,6 +203,13 @@ def build_qss():
     QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QLineEdit:hover {
         border-color: %(accent)s;
     }
+    QComboBox::drop-down {
+        subcontrol-origin: border;
+        subcontrol-position: top right;
+        width: 22px;
+        border: none;
+        background: transparent;
+    }
     QCheckBox {
         spacing: 6px;
         background: transparent;

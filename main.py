@@ -281,11 +281,17 @@ def _run_app():
     # 必须在 QApplication 实例化之前设置，否则 150% 缩放的屏幕会模糊、控件错位
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
+    QApplication.setAttribute(Qt.AA_DisableWindowContextHelpButton, True)
 
     app = QApplication(sys.argv)
     app.setApplicationName(version.APP_NAME)
     app.setApplicationVersion(version.VERSION)
     app.setOrganizationName(version.APP_ID)
+    from PyQt5.QtGui import QIcon
+
+    icon_path = paths.resource_dir("assets", "app.ico")
+    if os.path.isfile(icon_path):
+        app.setWindowIcon(QIcon(icon_path))
 
     lock = _acquire_instance()
     if lock is None:

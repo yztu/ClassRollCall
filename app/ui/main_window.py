@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """主窗口：老师在课堂上看到的那一屏。
 
 界面只展示"谁被抽到了"和"抽了多少"，权重/分组/请假/幽灵全部在后台。
@@ -107,8 +107,15 @@ class MainWindow(QMainWindow):
         self.class_box.currentIndexChanged.connect(self._on_class_changed)
         row.addWidget(self.class_box)
 
-        self.new_class_button = QPushButton("新建班级")
-        self.new_class_button.clicked.connect(self._new_class)
+        self.new_class_button = QToolButton()
+        self.new_class_button.setText("班级管理")
+        self.new_class_button.setPopupMode(QToolButton.InstantPopup)
+        class_menu = QMenu(self.new_class_button)
+        class_menu.addAction("新建班级…", self._new_class)
+        class_menu.addAction("重命名当前班级…", self._rename_class)
+        class_menu.addSeparator()
+        class_menu.addAction("删除当前班级…", self._delete_class)
+        self.new_class_button.setMenu(class_menu)
         row.addWidget(self.new_class_button)
 
         self.import_button = QToolButton()
@@ -438,6 +445,38 @@ class MainWindow(QMainWindow):
             return
         self._refresh_classes(select_cid=room.cid)
 
+    def _rename_class(self):
+        if not self.room:
+            dialogs.warn(self, "没有班级", "当前没有可重命名的班级。")
+            return
+        name, ok = QInputDialog.getText(
+            self, "重命名班级", "新的班级名称：", text=self.room.name
+        )
+        if not ok or not name.strip() or name.strip() == self.room.name:
+            return
+        try:
+            room = self.store.rename_class(self.room.cid, name.strip())
+        except StoreError as exc:
+            dialogs.warn(self, "重命名失败", str(exc))
+            return
+        self._refresh_classes(select_cid=room.cid)
+        self.statusBar().showMessage("已重命名为「%s」。" % room.name, 5000)
+
+    def _delete_class(self):
+        if not self.room:
+            dialogs.warn(self, "没有班级", "当前没有可删除的班级。")
+            return
+        msg = "确定要删除「%s」吗？\n\n（文件会移入数据目录的 _trash 回收站，不会彻底抹除。）" % self.room.name
+        if not dialogs.ask(self, "删除班级", msg, yes_text="删除", no_text="取消", danger=True):
+            return
+        try:
+            self.store.delete_class(self.room.cid)
+        except StoreError as exc:
+            dialogs.warn(self, "删除失败", str(exc))
+            return
+        self._refresh_classes()
+        self.statusBar().showMessage("已删除班级（已移入回收站）。", 5000)
+
     def _import_file(self):
         path, _ = QFileDialog.getOpenFileName(
             self,
@@ -620,10 +659,12 @@ class MainWindow(QMainWindow):
             return True
         if policy != "ask":
             return True
+        if not self.progress.drawn:
+            return True
 
         box = QMessageBox(self)
         box.setWindowTitle("退出")
-        box.setText("今天已抽 %d / 共 %d 人。" % (len(self.progress.drawn), len(self.active_total())))
+        box.setText("今天已抽 %d / 共 %d 人。" % (len(self.progress.drawn), self.active_total()))
         box.setInformativeText("下次打开时怎么处理这轮进度？")
         keep = box.addButton("保留进度", QMessageBox.AcceptRole)
         clear = box.addButton("清空本轮", QMessageBox.DestructiveRole)
