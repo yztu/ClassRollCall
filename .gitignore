@@ -21,3 +21,5 @@ requirements.lock.txt
 .pkgs/
 .pip_tmp/
 /ClassRollCall.exe
+build32/
+dist32/

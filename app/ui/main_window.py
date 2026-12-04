@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """主窗口：老师在课堂上看到的那一屏。
 
 界面只展示"谁被抽到了"和"抽了多少"，权重/分组/请假/幽灵全部在后台。
@@ -201,6 +201,11 @@ class MainWindow(QMainWindow):
         self.multi_box.currentIndexChanged.connect(self._on_control_changed)
         layout.addWidget(self.multi_box)
 
+        self.tts_box = QCheckBox("语音播报")
+        self.tts_box.setFocusPolicy(Qt.NoFocus)
+        self.tts_box.clicked.connect(self._on_control_changed)
+        layout.addWidget(self.tts_box)
+
         layout.addStretch(1)
 
         self.release_button = QPushButton("放回单人")
@@ -315,6 +320,7 @@ class MainWindow(QMainWindow):
         self.mode_box.setCurrentIndex(max(0, self.mode_box.findData(settings.get("mode", MODE_RANDOM))))
         self.replace_box.setChecked(bool(settings.get("replace", True)))
         self.multi_box.setCurrentIndex(max(0, self.multi_box.findData(int(settings.get("multi", 1) or 1))))
+        self.tts_box.setChecked(bool(settings.get("tts", False)))
         self._loading = False
 
     def _show_notice(self, text, seconds=8):
@@ -394,6 +400,12 @@ class MainWindow(QMainWindow):
         self._refresh_status()
         if self.secondary:
             self.secondary.show_results(results)
+        if results and self.tts_box.isChecked():
+            from app.win32 import tts
+
+            names = [s.name for s in results if getattr(s, "name", "")]
+            if names:
+                tts.speak("，".join(names))
 
     def _reset_round(self):
         if not self.progress or not self.progress.drawn:
@@ -570,6 +582,11 @@ class MainWindow(QMainWindow):
         settings["mode"] = self.mode_box.currentData() or MODE_RANDOM
         settings["replace"] = bool(self.replace_box.isChecked())
         settings["multi"] = int(self.multi_box.currentData() or 1)
+        settings["tts"] = bool(self.tts_box.isChecked())
+        if not settings["tts"]:
+            from app.win32 import tts
+
+            tts.stop()
         self.room.touch()
         self._save_class()
         self._refresh_status()
