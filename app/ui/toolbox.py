@@ -25,7 +25,8 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
-from app import paths, util, version
+from app import paths, util
+from app.ui import dialogs, shell
 from app.win32 import privilege
 
 POLL_INTERVAL_MS = 300
@@ -201,8 +202,6 @@ class Toolbox(QDialog):
             pass
 
         if not privilege.is_admin():
-            from app.ui import dialogs, shell
-
             agreed = dialogs.ask(
                 self,
                 "需要管理员权限",
@@ -232,8 +231,6 @@ class Toolbox(QDialog):
                         "沙箱 / 网盘同步“托管”了，UAC 窗口弹不出来。把整个文件夹移到桌面或 "
                         "D:\\ 下再试，也可以右键 ClassRollCall.exe →「以管理员身份运行」。"
                     )
-                elif code == 5:
-                    self._say("系统拒绝了这次提权（错误 5），可能是策略限制。")
                 elif code in (31, 32):
                     self._say("找不到要运行的程序（错误 %d）。" % code)
                 else:
@@ -324,15 +321,16 @@ class Toolbox(QDialog):
         if self.room is None:
             self._say("还没有班级，先点名或用“名单与设置”建一个班。")
             return
-        name = (self.room.name or "班级").replace("\\", "_").replace("/", "_")
         default_name = os.path.join(
-            self.data_dir, "exports", "%s_点名统计_%s.csv" % (name, util.local_date())
+            self.data_dir, "exports", exporter.default_filename(self.room)
         )
         target, _ = QFileDialog.getSaveFileName(
             self, "导出点名统计", default_name, "CSV 文件 (*.csv)"
         )
         if not target:
             return
+        if not target.lower().endswith(".csv"):
+            target += ".csv"
         try:
             count = exporter.export_csv(target, self.room, self._all_progress())
         except Exception as error:

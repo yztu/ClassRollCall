@@ -158,7 +158,7 @@ def _run_selftest(report_path):
             settings=default_settings(),
         )
         rows = exporter.collect_rows(room, [progress])
-        if len(rows) != 2 or str(rows[0][4]) != "2":
+        if len(rows) != 2 or str(rows[0][2]) != "2":
             raise RuntimeError("统计行异常: %s" % rows)
         text = exporter.build_csv(rows)
         if "姓名" not in text or "甲一" not in text:
@@ -306,6 +306,8 @@ def _run_app():
     # 界面只有一套（性能型）：取消画质模式后不再有模式切换，
     # 现在只剩"圆角 / 切角"这一种外观偏好。
     corner = theme.CORNER_ROUND
+    settings = {}
+    data_dir = paths.default_data_dir()
     try:
         from app import config
 
@@ -325,7 +327,7 @@ def _run_app():
         version=version.VERSION,
         frozen=int(paths.FROZEN),
         data_dir=data_dir,
-        clock_sync="false",
+        clock_sync="pending" if settings.get("auto_ntp", True) else "false",
     )
 
     # 环境探测只在启动时做一次：弱显卡/小内存机器把动画帧率压到 30

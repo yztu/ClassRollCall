@@ -4,10 +4,10 @@
 界面只展示"谁被抽到了"和"抽了多少"，权重/分组/请假/幽灵全部在后台。
 每次抽完立刻落盘（原子写），所以断电、拔 U 盘、冰点还原都不会丢进度。
 """
-import os
+import copy
 
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QDesktopServices, QKeySequence
+from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -27,9 +27,9 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from app import config, crypto, importer, logging_setup, paths, version
+from app import config, crypto, importer, logging_setup, paths, tasks, version
 from app.engine import Engine
-from app.models import GROUP_LABELS, MODE_RANDOM, MODE_WEIGHTED, Student, new_id
+from app.models import MODE_RANDOM, MODE_WEIGHTED, Student, new_id
 from app.store import Store, StoreError
 from app.ui import dialogs, shell, theme
 from app.ui.roll_view import RollView
@@ -247,6 +247,7 @@ class MainWindow(QMainWindow):
             self.data_dir = paths.default_data_dir()
             paths.ensure_dir(self.data_dir)
             self.store = Store(self.data_dir)
+            self.settings = config.load_settings(self.data_dir)
 
         warning = config.data_dir_warning(self.data_dir)
         if warning:
@@ -257,7 +258,48 @@ class MainWindow(QMainWindow):
             self.warning_label.show()
 
         self.status.showMessage("数据目录：%s · v%s" % (self.data_dir, version.VERSION))
-        self._refresh_classes()
+        self._refresh_classes(select_cid=self.settings.get("last_class") or None)
+        self._start_background_tasks()
+
+    def _start_background_tasks(self):
+        keep_days = int(self.settings.get("log_retain_days") or 120)
+        data_dir = self.data_dir
+        tasks.run_in_background(
+            lambda: logging_setup.cleanup(data_dir, keep_days=keep_days),
+            parent=self,
+        )
+        if not self._forced_data_dir and self.settings.get("auto_ntp", True):
+            from app.net import ntp
+
+            def _sync_done(result):
+                if isinstance(result, dict) and result.get("ok"):
+                    self._log(
+                        "时钟软校准成功",
+                        offset="%.3f" % float(result.get("offset") or 0.0),
+                        source=result.get("source") or "",
+                        elapsed_ms=int(result.get("elapsed_ms") or 0),
+                        clock_sync="true",
+                    )
+                else:
+                    err = result.get("error") if isinstance(result, dict) else "unknown"
+                    self._log("时钟软校准失败", error=err or "unknown", clock_sync="false")
+
+            tasks.run_in_background(
+                ntp.sync,
+                on_done=_sync_done,
+                on_failed=lambda msg: self._log("时钟软校准异常", error=msg, clock_sync="false"),
+                parent=self,
+            )
+
+    def _remember_last_class(self, cid):
+        value = str(cid or "")
+        if not self.data_dir or self.settings.get("last_class") == value:
+            return
+        self.settings["last_class"] = value
+        try:
+            self.settings = config.save_settings(self.data_dir, self.settings)
+        except OSError:
+            pass
 
     def _refresh_classes(self, select_cid=None):
         entries = self.store.list_classes() if self.store else []
@@ -277,8 +319,10 @@ class MainWindow(QMainWindow):
         if entries:
             self._load_class(self.class_box.itemData(index))
         else:
+            self._rolling = False
             self.room = None
             self.progress = None
+            self._remember_last_class("")
             self.roll.clear(hint=EMPTY_HINT)
             self._refresh_status()
 
@@ -291,6 +335,8 @@ class MainWindow(QMainWindow):
         except StoreError as exc:
             dialogs.warn(self, "读取失败", str(exc))
             return
+        self._rolling = False
+        self._remember_last_class(cid)
         self._sync_controls()
         self.roll.clear()
         self._refresh_status()
@@ -408,7 +454,7 @@ class MainWindow(QMainWindow):
                 tts.speak("，".join(names))
 
     def _reset_round(self):
-        if not self.progress or not self.progress.drawn:
+        if self._rolling or not self.progress or not self.progress.drawn:
             return
         if not dialogs.ask(
             self,
@@ -425,25 +471,33 @@ class MainWindow(QMainWindow):
         self._refresh_status()
 
     def _release_one(self):
-        if not self.room or not self.progress or not self.progress.drawn:
+        if self._rolling or not self.room or not self.progress or not self.progress.drawn:
             return
-        names = []
-        mapping = {}
+        name_counts = {}
+        for student in self.room.students:
+            name_counts[student.name] = name_counts.get(student.name, 0) + 1
+        positions = {student.sid: idx + 1 for idx, student in enumerate(self.room.students)}
+
+        choices = []
+        names_by_sid = {}
         for sid in self.progress.drawn:
             student = self.room.find(sid)
             if student is None:
                 continue
-            names.append(student.name)
-            mapping[student.name] = sid
-        if not names:
+            label = student.name
+            if name_counts.get(student.name, 0) > 1:
+                label = "%s（名单第 %d 位）" % (student.name, positions.get(sid, 0))
+            choices.append((sid, label))
+            names_by_sid[sid] = student.name
+        if not choices:
             return
-        name, ok = QInputDialog.getItem(self, "放回单人", "选择要放回的人：", names, 0, False)
-        if not ok or not name:
+        sid, ok = dialogs.choose_item(self, "放回单人", "选择要放回的人：", choices)
+        if not ok or not sid:
             return
-        if self.progress.release(mapping[name]):
+        if self.progress.release(sid):
             self._save_progress()
             self._refresh_status()
-            self.roll.set_hint("已把 %s 放回候选池" % name)
+            self.roll.set_hint("已把 %s 放回候选池" % names_by_sid.get(sid, ""))
 
     # ------------------------------------------------------------------ 名单
     def _new_class(self):
@@ -513,7 +567,7 @@ class MainWindow(QMainWindow):
         self._apply_import(importer.import_text(text))
 
     def _apply_import(self, result):
-        if not result.names:
+        if not result.names and not result.skipped:
             dialogs.inform(
                 self,
                 "没认出名字",
@@ -522,12 +576,19 @@ class MainWindow(QMainWindow):
             return
 
         if not self.room:
+            preview = dialogs.ImportPreviewDialog(result, list(result.names), parent=self)
+            if preview.exec_() != dialogs.ImportPreviewDialog.Accepted:
+                return
+            picked = preview.selected_names()
+            if not picked:
+                dialogs.inform(self, "没有可导入的名单", "没有勾选任何姓名。")
+                return
             room_name, ok = QInputDialog.getText(
-                self, "新建班级", "识别到 %d 人，给这个班级起个名字：" % len(result.names)
+                self, "新建班级", "确认导入 %d 人，给这个班级起个名字：" % len(picked)
             )
             if not ok or not room_name.strip():
                 return
-            students = [Student(sid=new_id(), name=name) for name in result.names]
+            students = [Student(sid=new_id(), name=name) for name in picked]
             try:
                 room = self.store.create_class(room_name.strip(), students)
             except StoreError as exc:
@@ -537,17 +598,24 @@ class MainWindow(QMainWindow):
             return
 
         existing = set(crypto.normalize_key(student.name) for student in self.room.students)
-        added = [name for name in result.names if crypto.normalize_key(name) not in existing]
-        if not added:
+        candidates = [name for name in result.names if crypto.normalize_key(name) not in existing]
+        dup_count = len(result.names) - len(candidates)
+        if not candidates and not result.skipped:
             dialogs.inform(self, "没有新名字", "识别到的 %d 人都已经在名单里了。" % len(result.names))
             return
 
-        if not dialogs.ask(
-            self,
-            "确认导入",
-            "%s\n\n将新增 %d 人到「%s」，重复的会自动跳过。" % (result.summary(), len(added), self.room.name),
-            yes_text="导入",
-        ):
+        preview = dialogs.ImportPreviewDialog(
+            result,
+            candidates,
+            target_name=self.room.name,
+            duplicate_count=dup_count,
+            parent=self,
+        )
+        if preview.exec_() != dialogs.ImportPreviewDialog.Accepted:
+            return
+        added = [name for name in preview.selected_names() if crypto.normalize_key(name) not in existing]
+        if not added:
+            dialogs.inform(self, "没有新名字", "没有新增任何学生（可能未勾选或均已存在）。")
             return
 
         for name in added:
@@ -560,11 +628,16 @@ class MainWindow(QMainWindow):
     def _open_roster(self):
         if not self.room or not self.progress:
             return
-        dialog = AdminPanel(self.room, self.progress, self.store, self)
+        working_room = copy.deepcopy(self.room)
+        working_progress = copy.deepcopy(self.progress)
+        dialog = AdminPanel(working_room, working_progress, self.store, self)
         if dialog.exec_() == AdminPanel.Accepted:
+            self.room = working_room
+            self.progress = working_progress
             self.room.touch()
             self._save_class()
             self._save_progress()
+            self._sync_controls()
             self._refresh_status()
 
     # ------------------------------------------------------------------ 其它
@@ -602,6 +675,8 @@ class MainWindow(QMainWindow):
             if self.secondary is None:
                 self.secondary = SecondaryWindow(self)
                 self.secondary.closed.connect(self._on_secondary_closed)
+                self.secondary.draw_requested.connect(self._start_draw)
+            self.secondary.set_fps(self.roll.fps())
             self.secondary.open_on_second_screen()
             if self.roll.results():
                 self.secondary.show_results(self.roll.results())
@@ -655,15 +730,19 @@ class MainWindow(QMainWindow):
             pass
 
     def closeEvent(self, event):
-        if self.secondary:
-            self.secondary.close()
-            self.secondary = None
         # 注意：进度在每次抽完就已经落盘了，这里只是按"退出策略"决定要不要清空本轮。
         # 所以即使老师直接拔电源，也只会丢最后一次操作，不会丢整节课。
         if not self._confirm_exit_policy():
             event.ignore()
             return
+        if self._rolling:
+            self.roll.clear()
+            self._rolling = False
+        if self.secondary:
+            self.secondary.close()
+            self.secondary = None
         self._save_progress()
+        tasks.wait_all(self, timeout_ms=300)
         super(MainWindow, self).closeEvent(event)
 
     def _confirm_exit_policy(self):

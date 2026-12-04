@@ -132,11 +132,12 @@ def test_config(root):
     settings = config.load_settings(root)
     check("默认退出策略", settings.get("exit_policy") == config.EXIT_ASK)
     settings["theme_mode"] = "乱写的值"
+    settings["corner_style"] = "cut"
     settings["log_retain_days"] = "不是数字"
     saved = config.save_settings(root, settings)
     check("非法值被纠正", saved["theme_mode"] == config.THEME_AUTO and saved["log_retain_days"] == 120)
     reloaded = config.load_settings(root)
-    check("设置往返", reloaded["theme_mode"] == config.THEME_AUTO)
+    check("设置往返", reloaded["theme_mode"] == config.THEME_AUTO and reloaded["corner_style"] == "cut")
 
     # 损坏的设置文件不应该影响启动
     with open(config.settings_path(root), "w", encoding="utf-8") as handle:

@@ -36,8 +36,13 @@ def query(host, timeout=1.5, port=NTP_PORT):
     client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     client.settimeout(timeout)
     try:
+        # 先完成 DNS 解析，避免把解析耗时算进包往返时间
+        addr_info = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_DGRAM)
+        if not addr_info:
+            return None, "无法解析主机地址"
+        target_addr = addr_info[0][4]
         sent = time.time()
-        client.sendto(packet, (host, port))
+        client.sendto(packet, target_addr)
         data, _address = client.recvfrom(1024)
         received = time.time()
     except (socket.timeout, OSError) as error:

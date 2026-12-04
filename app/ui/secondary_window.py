@@ -14,6 +14,7 @@ from app.ui.roll_view import RollView
 
 class SecondaryWindow(QWidget):
     closed = pyqtSignal()
+    draw_requested = pyqtSignal()
 
     def __init__(self, parent=None):
         super(SecondaryWindow, self).__init__(parent, Qt.Window | Qt.FramelessWindowHint)
@@ -50,6 +51,9 @@ class SecondaryWindow(QWidget):
         self.showFullScreen()
         self.raise_()
 
+    def set_fps(self, fps):
+        self.roll.set_fps(fps)
+
     def set_status(self, text):
         self.status.setText(text or "")
 
@@ -63,7 +67,10 @@ class SecondaryWindow(QWidget):
         self.roll.set_results(results)
 
     def keyPressEvent(self, event):
-        if event.key() == Qt.Key_Escape:
+        if event.key() == Qt.Key_Space:
+            self.draw_requested.emit()
+            return
+        if event.key() in (Qt.Key_Escape, Qt.Key_F5):
             self.close()
             return
         super(SecondaryWindow, self).keyPressEvent(event)

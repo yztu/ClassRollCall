@@ -114,9 +114,9 @@ def check_perf():
     report = perf.detect()
     for key in ("light", "reasons", "fps", "gpu", "memory_total_mb"):
         check("字段 %s" % key, key in report, repr(report))
-    check("帧率在允许区间", report["fps"] in (perf.theme.FPS_MIN, perf.theme.FPS_DEFAULT), str(report["fps"]))
+    check("帧率在允许区间", report["fps"] in (perf.FPS_MIN, perf.FPS_DEFAULT), str(report["fps"]))
     if report["light"]:
-        check("轻量模式帧率取最小值", report["fps"] == perf.theme.FPS_MIN, str(report["fps"]))
+        check("轻量模式帧率取最小值", report["fps"] == perf.FPS_MIN, str(report["fps"]))
         check("轻量模式有原因", bool(report["reasons"]), repr(report["reasons"]))
     cached = perf.detect()
     check("探测结果有缓存", cached is report or cached.get("fps") == report.get("fps"))

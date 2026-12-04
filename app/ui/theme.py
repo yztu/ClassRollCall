@@ -12,11 +12,9 @@ from PyQt5.QtCore import QPointF, QRectF, Qt
 from PyQt5.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PyQt5.QtWidgets import QProxyStyle, QStyle
 
-MODE_PERFORMANCE = "performance"
+from app.perf import FPS_DEFAULT, FPS_MAX, FPS_MIN
 
-FPS_MIN = 30
-FPS_MAX = 50
-FPS_DEFAULT = 40
+MODE_PERFORMANCE = "performance"
 
 COLORS = {
     "bg": "#eef1f6",

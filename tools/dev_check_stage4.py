@@ -120,10 +120,10 @@ def main():
     rows = exporter.collect_rows(room2, progresses)
     check("统计行数等于人数", len(rows) == 2, str(len(rows)))
     first = rows[0]
-    check("今日次数正确", str(first[3]) == "2", str(first))
-    check("累计次数正确", str(first[4]) == "3", str(first))
-    check("最后抽中时间可读", len(first[5]) >= 16, first[5])
-    check("只抽过一次的学生计数正确", str(rows[1][3]) == "1" and str(rows[1][4]) == "1", str(rows[1]))
+    check("今日次数正确", str(first[1]) == "2", str(first))
+    check("累计次数正确", str(first[2]) == "3", str(first))
+    check("最后抽中时间可读", len(first[3]) >= 16, first[3])
+    check("只抽过一次的学生计数正确", str(rows[1][1]) == "1" and str(rows[1][2]) == "1", str(rows[1]))
 
     csv_path = os.path.join(work_dir, "exports", "统计.csv")
     count = exporter.export_csv(csv_path, room2, progresses)
@@ -132,8 +132,13 @@ def main():
         raw = handle.read()
     check("CSV 带 UTF-8 BOM（Excel 直接打开不乱码）", raw.startswith(b"\xef\xbb\xbf"), repr(raw[:6]))
     text = raw.decode("utf-8-sig")
-    check("CSV 有中文表头", text.splitlines()[0].startswith("姓名,分组,权重,今日次数"), text.splitlines()[0])
+    check("CSV 有中文表头且不含分组权重", text.splitlines()[0] == "姓名,今日次数,累计次数,最后抽中时间", text.splitlines()[0])
+    check("CSV 不泄露分组/权重字段", "分组" not in text and "权重" not in text and "1.00" not in text, text.splitlines()[0])
     check("CSV 含学生行", "同学甲" in text, text[:80])
+
+    # 防公式注入转义
+    formula_csv = exporter.build_csv([["=cmd|'/C calc'!A0", 0, 0, ""], ["+123", 0, 0, ""]])
+    check("CSV 防公式注入转义", "'=cmd|" in formula_csv and "'+123" in formula_csv, formula_csv)
 
     # ---------------------------------------------------------- 收尾
     failed = [item for item in CHECKS if not item[1]]

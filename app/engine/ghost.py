@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""幽灵保护：给特定学生静默"降权"，让他在点名里几乎不出现，但屏幕上什么也看不出来。
+"""幽灵保护：对预设名单做优先排除（兜底池方案），只有非幽灵全被抽完/请假时才轮到他们，
+若开启 ghost_skip 则彻底跳过；界面和日志上都不留任何痕迹。
 
 安全约定（重要）：
   * 本文件与任何数据文件里**不允许出现明文姓名**。
@@ -13,9 +14,6 @@ from app.crypto import ghost_digest
 GHOST_DIGESTS = (
     # "0000000000000000000000000000000000000000000000000000000000000000",
 )
-
-#: 命中幽灵后的权重系数：0.05 表示权重只剩 5%（相当于 1/20 的中签率）
-GHOST_WEIGHT_FACTOR = 0.05
 
 _digest_cache = None
 
@@ -44,9 +42,4 @@ def is_ghost(name):
     return ghost_digest(name) in digests
 
 
-def apply_weight(weight):
-    """把权重乘以幽灵系数。"""
-    return float(weight) * GHOST_WEIGHT_FACTOR
-
-
-__all__ = ["GHOST_DIGESTS", "GHOST_WEIGHT_FACTOR", "has_ghosts", "is_ghost", "apply_weight"]
+__all__ = ["GHOST_DIGESTS", "has_ghosts", "is_ghost"]

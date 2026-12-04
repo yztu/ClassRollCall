@@ -57,6 +57,9 @@ class RollView(QWidget):
         self._base_interval = theme.frame_interval(fps)
         self._fps = fps
 
+    def fps(self):
+        return self._fps
+
     def set_hint(self, text):
         self._hint = text or IDLE_HINT
         if not self._running and not self._results:
@@ -135,8 +138,11 @@ class RollView(QWidget):
             self._timer.stop()
 
     def hideEvent(self, event):
-        # 窗口最小化/隐藏时别让动画继续烧 CPU
-        self._stop_timer()
+        # 窗口最小化/隐藏时别让动画继续烧 CPU；若正在滚动则立即定格收尾，防止主界面按钮锁死
+        if self._running:
+            self._finish()
+        else:
+            self._stop_timer()
         super(RollView, self).hideEvent(event)
 
     # ------------------------------------------------------------------ 绘制

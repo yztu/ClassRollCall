@@ -7,7 +7,10 @@
 所有探测都在启动时做一次，结果缓存；探测本身不抛异常。
 """
 from app.win32 import aero, gpu, mem
-from app.ui import theme
+
+FPS_MIN = 30
+FPS_MAX = 50
+FPS_DEFAULT = 40
 
 _CACHE = {}
 
@@ -52,7 +55,7 @@ def detect(refresh=False):
     report = {
         "light": light,
         "reasons": reasons,
-        "fps": theme.FPS_MIN if light else theme.FPS_DEFAULT,
+        "fps": FPS_MIN if light else FPS_DEFAULT,
         "gpu": gpu_names,
         "memory_total_mb": memory_total_mb,
         "memory_available_mb": memory_available_mb,

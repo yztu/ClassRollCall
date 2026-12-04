@@ -11,17 +11,45 @@ import io
 import os
 
 from app import util
-from app.models import GROUP_LABELS
 
-__all__ = ["HEADERS", "collect_rows", "build_csv", "export_csv"]
+__all__ = [
+    "HEADERS",
+    "collect_rows",
+    "build_csv",
+    "export_csv",
+    "safe_filename",
+    "default_filename",
+]
 
-HEADERS = ["姓名", "分组", "权重", "今日次数", "累计次数", "最后抽中时间"]
+HEADERS = ["姓名", "今日次数", "累计次数", "最后抽中时间"]
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 
 def _local_text(moment):
     if moment is None:
         return ""
     return moment.astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def _sanitize_cell(value):
+    """防 Excel CSV 公式注入：首字符或去空白后首字符为 =/+/-/@/制表/回车时前置单引号。"""
+    if not isinstance(value, str):
+        return value
+    if value and (value[0] in _FORMULA_PREFIXES or value.lstrip()[:1] in ("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+def safe_filename(text):
+    """去掉 Windows 文件名非法字符，避免导出路径报错。"""
+    bad = '\\/:*?"<>|'
+    cleaned = "".join("_" if ch in bad else ch for ch in str(text or "")).strip()
+    return cleaned or "班级"
+
+
+def default_filename(room):
+    """统一导出默认文件名（使用本地日期，后台面板与百宝箱共用）。"""
+    return "%s_点名统计_%s.csv" % (safe_filename(getattr(room, "name", "")), util.local_date())
 
 
 def collect_rows(room, progresses):
@@ -51,8 +79,6 @@ def collect_rows(room, progresses):
         rows.append(
             [
                 student.name,
-                GROUP_LABELS.get(student.group, student.group),
-                "%.2f" % float(student.weight),
                 today_counts.get(student.sid, 0),
                 total_counts.get(student.sid, 0),
                 _local_text(last_seen.get(student.sid)),
@@ -67,7 +93,7 @@ def build_csv(rows):
     writer = csv.writer(buffer, lineterminator="\r\n")
     writer.writerow(HEADERS)
     for row in rows:
-        writer.writerow(row)
+        writer.writerow([_sanitize_cell(cell) for cell in row])
     return buffer.getvalue()
 
 

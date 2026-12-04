@@ -12,7 +12,6 @@
 """
 import ctypes
 import json
-import os
 import sys
 
 from ctypes import wintypes

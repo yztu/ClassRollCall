@@ -26,6 +26,9 @@ SETTINGS_NAME = "config.json"
 THEME_AUTO = "auto"
 THEME_PERFORMANCE = "performance"
 
+CORNER_ROUND = "round"
+CORNER_CUT = "cut"
+
 EXIT_SAVE = "save"
 EXIT_CLEAR = "clear"
 EXIT_ASK = "ask"
@@ -37,6 +40,7 @@ STATUS_FALLBACK = "fallback"
 DEFAULT_SETTINGS = {
     "schema": 1,
     "theme_mode": THEME_AUTO,
+    "corner_style": CORNER_ROUND,
     "exit_policy": EXIT_ASK,
     "last_class": "",
     "log_retain_days": 120,
@@ -67,9 +71,17 @@ def read_locator():
 
 def write_locator(target_dir, volume_serial="", relative_hint=""):
     """把数据目录指针写回默认位置（目标目录本身不变动）。"""
+    abs_target = os.path.abspath(target_dir)
+    if not volume_serial:
+        from app.win32 import volume
+
+        volume_serial = volume.get_volume_serial(abs_target)
+    if not relative_hint:
+        _drive, tail = os.path.splitdrive(abs_target)
+        relative_hint = tail.lstrip("\\/")
     payload = {
         "schema": 1,
-        "data_dir": os.path.abspath(target_dir),
+        "data_dir": abs_target,
         "volume_serial": str(volume_serial or ""),
         "relative_hint": str(relative_hint or ""),
         "updated_at": util.utc_iso(),
@@ -119,6 +131,21 @@ def resolve_data_dir():
             "custom": True,
             "expected": os.path.abspath(target),
         }
+
+    # 盘符漂移时尝试通过卷序列号 + 相对路径重定位（例如 U 盘从 E: 变成 F:）
+    serial = str(locator.get("volume_serial") or "").strip()
+    rel_hint = str(locator.get("relative_hint") or "").strip()
+    if serial and rel_hint:
+        from app.win32 import volume
+
+        relocated = volume.find_path_by_serial(serial, rel_hint)
+        if relocated and _probe_writable(relocated):
+            return {
+                "path": relocated,
+                "status": STATUS_CUSTOM,
+                "custom": True,
+                "expected": os.path.abspath(target),
+            }
 
     # 自定义目录不可用（U 盘没插、盘符变了、只读）：退回默认目录，
     # 但绝不悄悄改写 locator —— 下次插上 U 盘还要能回到原处。
@@ -193,8 +220,11 @@ def save_settings(data_dir, settings):
 def _normalize(settings):
     if settings.get("theme_mode") not in (THEME_AUTO, THEME_PERFORMANCE):
         settings["theme_mode"] = THEME_AUTO
+    if settings.get("corner_style") not in (CORNER_ROUND, CORNER_CUT):
+        settings["corner_style"] = CORNER_ROUND
     if settings.get("exit_policy") not in (EXIT_SAVE, EXIT_CLEAR, EXIT_ASK):
         settings["exit_policy"] = EXIT_ASK
+    settings["last_class"] = str(settings.get("last_class") or "")
     try:
         settings["log_retain_days"] = max(1, int(settings.get("log_retain_days") or 120))
     except (TypeError, ValueError):
@@ -210,6 +240,8 @@ __all__ = [
     "SETTINGS_NAME",
     "THEME_AUTO",
     "THEME_PERFORMANCE",
+    "CORNER_ROUND",
+    "CORNER_CUT",
     "EXIT_SAVE",
     "EXIT_CLEAR",
     "EXIT_ASK",

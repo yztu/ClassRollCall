@@ -192,7 +192,7 @@ def default_settings(overrides=None):
         "multi": 1,                   # 连抽人数
         "cooldown_minutes": 0,        # 刚抽到的人多少分钟内不再被抽到（0=不冷却；仅在放回模式生效）
         "exit_policy": "save",        # save=保留今日进度 | clear=退出即清空本轮 | ask=每次询问
-        "ghost_skip": False,          # 隐蔽快捷键切换的跳过开关（默认关闭）
+        "ghost_skip": False,          # 预设保护名单跳过开关（默认关闭）
         "group_weights": {
             GROUP_NORMAL: 1.0,
             GROUP_GOOD: 1.0,

@@ -184,7 +184,6 @@ class RosterWidget(QWidget):
     # ------------------------------------------------------------------ 行为
     def add_student(self):
         student = Student(name="新同学")
-        self.room.students.append(student)
         self._add_row(student)
         self.refresh_summary()
         row = self.table.rowCount() - 1
@@ -268,7 +267,7 @@ class RosterWidget(QWidget):
                 # 名字被清空就保留原来的，避免出现"无名氏"行
                 name = base.name if base else "新同学"
                 item.setText(name)
-            student = base or Student(name=name)
+            student = base or Student(sid=sid, name=name)
             student.name = name
             student.group = self._row_group(row) or student.group
             student.weight = self._row_weight(row)

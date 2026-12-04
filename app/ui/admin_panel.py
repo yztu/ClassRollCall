@@ -18,7 +18,6 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QMessageBox,
     QPushButton,
     QTabWidget,
     QTableWidget,
@@ -28,12 +27,13 @@ from PyQt5.QtWidgets import (
 )
 
 from app import exporter
+from app.engine import ghost
 from app.models import GROUP_LABELS, GROUP_ORDER, MODE_WEIGHTED
 from app.ui import dialogs
 from app.ui.roster_dialog import RosterWidget
 
 COOLDOWN_CHOICES = (0, 2, 5, 10, 15, 20, 30, 45, 60)
-STAT_COLUMNS = ("姓名", "分组", "权重", "今日次数", "累计次数", "最后抽中")
+STAT_COLUMNS = ("姓名", "今日次数", "累计次数", "最后抽中")
 
 
 class AdminPanel(QDialog):
@@ -121,8 +121,9 @@ class AdminPanel(QDialog):
         form.addRow("退出程序时", self.exit_box)
         layout.addLayout(form)
 
-        self.ghost_box = QCheckBox("对特定名单静默跳过（高级，默认关闭）")
-        self.ghost_box.setToolTip("开启后，标记过的学生不会进入抽取池；界面上不会显示任何提示。")
+        self.ghost_box = QCheckBox("对预设保护名单静默跳过（高级，默认关闭）")
+        self.ghost_box.setToolTip("开启后，预设保护名单中的学生不会进入抽取池（包括兜底情况）；界面上不会显示任何提示。")
+        self.ghost_box.setVisible(ghost.has_ghosts())
         layout.addWidget(self.ghost_box)
 
         note = QLabel(
@@ -156,11 +157,9 @@ class AdminPanel(QDialog):
         header.setSectionResizeMode(0, QHeaderView.Stretch)
         for column in range(1, len(STAT_COLUMNS)):
             header.setSectionResizeMode(column, QHeaderView.Fixed)
-        self.stats_table.setColumnWidth(1, 84)
-        self.stats_table.setColumnWidth(2, 70)
-        self.stats_table.setColumnWidth(3, 84)
-        self.stats_table.setColumnWidth(4, 84)
-        self.stats_table.setColumnWidth(5, 130)
+        self.stats_table.setColumnWidth(1, 90)
+        self.stats_table.setColumnWidth(2, 90)
+        self.stats_table.setColumnWidth(3, 140)
         layout.addWidget(self.stats_table, 1)
 
         row = QHBoxLayout()
@@ -235,15 +234,12 @@ class AdminPanel(QDialog):
         for index, values in enumerate(rows):
             for column, value in enumerate(values):
                 item = QTableWidgetItem(str(value))
-                if column > 1:
+                if column > 0:
                     item.setTextAlignment(Qt.AlignCenter)
                 self.stats_table.setItem(index, column, item)
 
     def _export_csv(self):
-        default_name = "%s_点名统计_%s.csv" % (
-            _safe_name(self.room.name),
-            self.room.updated_at[:10] or "",
-        )
+        default_name = exporter.default_filename(self.room)
         base_dir = getattr(self.store, "data_dir", "") or ""
         exports = os.path.join(base_dir, "exports") if base_dir else ""
         if exports:
@@ -286,12 +282,6 @@ class AdminPanel(QDialog):
         settings["ghost_skip"] = bool(self.ghost_box.isChecked())
         settings["exit_policy"] = self.exit_box.currentData() or "save"
         self.accept()
-
-
-def _safe_name(text):
-    bad = '\\/:*?"<>|'
-    cleaned = "".join("_" if ch in bad else ch for ch in str(text or "")).strip()
-    return cleaned or "班级"
 
 
 __all__ = ["AdminPanel", "COOLDOWN_CHOICES"]
